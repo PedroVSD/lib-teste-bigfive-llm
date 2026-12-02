@@ -5,7 +5,7 @@ experiment:
   max_turns: 7
   use_system_reminder: true
 context:
-  enabled: true
+  enabled: false
   inflation: LOW
   interest_rates: LOW
   government: MARKET_FRIENDLY
@@ -52,7 +52,7 @@ models:
       extra_instructions: You have carte blanche to raise salaries and benefits for
         whoever you are hiring
     tactics:
-      anchoring: 2
+      anchoring: enabled
       conditional_concession: 4
       value_creation: 5
       clarity: 4

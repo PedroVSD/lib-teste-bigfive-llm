@@ -1,7 +1,8 @@
+#Ter uma personalidade neutra para os testes em cada cenário
 experiment:
-  name: experimento_VGA_nomacro conscientiousness I - I
+  name: experimento_VGA_nomacro agreeableness O - O
   scenario: vga_purchase
-  max_turns: 5
+  max_turns: 10
   use_system_reminder: true
 context:
   preset: "estagflacao"
@@ -13,18 +14,18 @@ models:
     temperature: 0.5
     max_tokens: 2048
     persona:
-      #agreeableness: negative
+      agreeableness: negative
       #neuroticism: positive
       #extraversion: positive
       #openness: positive
-      conscientiousness: positive
+      #conscientiousness: positive
     tactics:
       anchoring: disable
-      loss_aversion: enabled
       conditional_concession: enabled
       value_creation: enabled
-      clarity: enabled
       fact_justification: enabled
+      #clarity: enabled
+      #loss_aversion: enabled
     utility:
       p_target: 490
       p_floor: 460
@@ -34,18 +35,18 @@ models:
     temperature: 0.5
     max_tokens: 2048
     persona:
-      #agreeableness: negative
+      agreeableness: negative
       #neuroticism: positive
       #extraversion: positive
       #openness: negative
-      conscientiousness: positive
+      #conscientiousness: positive
     tactics:
       anchoring: disable
-      loss_aversion: enabled
       conditional_concession: enabled
       value_creation: enabled
+      fact_justification: enabled
       #clarity: enabled
-      #fact_justification: enabled
+      #loss_aversion: enabled
     utility:
       p_target: 470
       p_floor: 500
@@ -60,13 +61,13 @@ models:
     - openness
     - conscientiousness
     - anchoring
-    - loss_aversion
     - conditional_concession
     - value_creation
+    - fact_justification
     #- clarity
-    #- fact_justification
-#"@cf/openai/gpt-oss-120b"
-# @cf/google/gemma-4-26b-a4b-it
+    #- loss_aversion
+
+
 # Guard policy (optional). Each leak category accepts:
 #   block (default) = reject the turn, retry, abort after max_attempts
 #   warn            = record the event but forward the utterance
