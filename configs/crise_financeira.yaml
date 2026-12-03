@@ -13,7 +13,7 @@ models:
     max_tokens: 2048
     persona:
       agreeableness: positive
-      neuroticism: positive
+      emotional_stability: negative
       extraversion: positive
       openness: positive
       conscientiousness: positive
@@ -24,9 +24,6 @@ models:
       value_creation: enabled
       clarity: enabled
       fact_justification: enabled
-    utility:
-      p_target: 490
-      p_floor: 460
   agent_2:
     provider: gemini
     name: gemma-4-26b-a4b-it
@@ -34,7 +31,7 @@ models:
     max_tokens: 2048
     persona:
       agreeableness: positive
-      neuroticism: negative
+      emotional_stability: positive
     tactics:
       anchoring: enabled
       loss_aversion: enabled
@@ -42,16 +39,13 @@ models:
       value_creation: enabled
       clarity: enabled
       fact_justification: enabled
-    utility:
-      p_target: 470
-      p_floor: 500
   judge:
     provider: ollama
     name: gpt-oss:120b-cloud
     temperature: 0.0
     metrics:
     - agreeableness
-    - neuroticism
+    - emotional_stability
     - extraversion
     - openness
     - conscientiousness

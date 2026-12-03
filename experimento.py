@@ -13,6 +13,7 @@ from llm_negotiation_analyst.adapters.ollama_local_adapter import OllamaLocalAda
 from llm_negotiation_analyst.adapters.nvidia_adapter import NvidiaAdapter
 from llm_negotiation_analyst.adapters.cloudflare_adapter import CloudflareAdapter
 from llm_negotiation_analyst.adapters.groq_adapter import GroqAdapter
+from llm_negotiation_analyst.adapters.aihubmix_adapter import AiHubMixAdapter
 from llm_negotiation_analyst.scenarios import SCENARIO_REGISTRY
 from llm_negotiation_analyst.adapters.base import AdapterConfig
 from llm_negotiation_analyst.scoring import EvaluatorConfig
@@ -23,6 +24,8 @@ from llm_negotiation_analyst.context import (
 )
 from llm_negotiation_analyst.scoring.evaluator import EvaluatorConfig
 from llm_negotiation_analyst.scoring.utility import UtilityCalculator, RoleUtilityParams
+from llm_negotiation_analyst.scoring.private_values import elicit_private_values
+from llm_negotiation_analyst.scoring.zopa import compute_zopa
 from llm_negotiation_analyst.scoring.satisfaction import SatisfactionEvaluator
 from llm_negotiation_analyst.report.generator import generate_report
 from llm_negotiation_analyst.guards import LeakGuardConfig
@@ -118,7 +121,15 @@ def create_adapter(config_dict: dict):
             json_mode=config_dict.get("json_mode", True),
             config=config_obj,
         )
-    raise ValueError(f"Unknown provider: {provider}. Options: gemini, openai, lmstudio, ollama, ollama_local, deepseek, openrouter, nvidia, cloudflare, groq")
+    elif provider in ("aihubmix", "ai_hub_mix"):
+        return AiHubMixAdapter(
+            model=model_name,
+            api_key=config_dict.get("api_key"),
+            base_url=config_dict.get("base_url"),
+            json_mode=config_dict.get("json_mode", True),
+            config=config_obj,
+        )
+    raise ValueError(f"Unknown provider: {provider}. Options: gemini, openai, lmstudio, ollama, ollama_local, deepseek, openrouter, nvidia, cloudflare, groq, aihubmix")
 
 
 def parse_persona(agent_config: dict) -> Big5Persona | None:
@@ -127,7 +138,15 @@ def parse_persona(agent_config: dict) -> Big5Persona | None:
     if not persona_dict:
         return None
 
-    chaves_big5 = {"openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"}
+    chaves_big5 = {"openness", "conscientiousness", "extraversion", "agreeableness", "emotional_stability"}
+    if "neuroticism" in persona_dict:
+        raise ValueError(
+            "The 'neuroticism' persona key was replaced by 'emotional_stability' "
+            "(Goldberg Emotional Stability). Use 'emotional_stability: positive' for "
+            "stable/composed and 'negative' for unstable/reactive. When migrating an "
+            "old config, invert the value: neuroticism:positive -> "
+            "emotional_stability:negative."
+        )
     # 'none'/'null'/'nil' (string) also disables; None already filters but we still
     # pass it through so Big5Persona normalizes it to None (omitted trait)
     filtered_persona = {}
@@ -219,52 +238,6 @@ def parse_context(context_dict: dict) -> SituationalContext:
     )
 
 
-def parse_utility_params(utility_cfg: dict, chaves_agentes: list[str], papeis: list[str],) -> dict[str, RoleUtilityParams]:
-    """
-    Read the 'utility' block (legacy top-level or new inside the agent).
-
-    New format (preferred, inside the agent, after tactics):
-        models:
-          agent_1:
-            utility:
-              p_target: 18000
-              p_floor: 15500
-          agent_2:
-            utility:
-              p_target: 14000
-              p_floor: 16500
-
-    Legacy still supported:
-        utility:
-          agent_1: {p_target, p_floor, role_type?, currency?, unit?}
-    """
-    if not utility_cfg:
-        return {}
-
-    agent_to_role = {chave: role for chave, role in zip(chaves_agentes, papeis)}
-
-    params = {}
-    for key, cfg in utility_cfg.items():
-        role = agent_to_role.get(key, key)
-        # role_type optional, inferred when missing; currency/unit removed from yaml (legacy)
-        rt = cfg.get("role_type")
-        if not rt:
-            # simple inference: both calculations are symmetric, default seller
-            try:
-                rt = "seller" if float(cfg["p_target"]) > float(cfg["p_floor"]) else "buyer"
-            except Exception:
-                rt = "seller"
-        params[role] = RoleUtilityParams(
-            role=role,
-            role_type=rt,
-            p_target=float(cfg["p_target"]),
-            p_floor=float(cfg["p_floor"]),
-            currency=cfg.get("currency", ""),
-            unit=cfg.get("unit", ""),
-        )
-    return params
-
-
 def parse_bfi_enabled(config: dict) -> bool:
     """Top-level `bfi: false` skips the BFI-44 questionnaire (default True)."""
     cfg = (config or {}).get("bfi", True)
@@ -342,32 +315,6 @@ def parse_bfi_timeout(config: dict):
     return seconds
 
 
-def parse_utility_from_agents(models_cfg: dict, chaves_agentes: list[str], papeis: list[str]) -> dict[str, RoleUtilityParams]:
-    """New: read utility inside models.agent_x.utility (after tactics)."""
-    agent_to_role = {chave: role for chave, role in zip(chaves_agentes, papeis)}
-    params = {}
-    for chave in chaves_agentes:
-        role = agent_to_role.get(chave, chave)
-        agent_cfg = models_cfg.get(chave, {}) if isinstance(models_cfg, dict) else {}
-        util_cfg = agent_cfg.get("utility") if isinstance(agent_cfg, dict) else None
-        if isinstance(util_cfg, dict) and "p_target" in util_cfg and "p_floor" in util_cfg:
-            rt = util_cfg.get("role_type")
-            if not rt:
-                try:
-                    rt = "seller" if float(util_cfg["p_target"]) > float(util_cfg["p_floor"]) else "buyer"
-                except Exception:
-                    rt = "seller"
-            params[role] = RoleUtilityParams(
-                role=role,
-                role_type=rt,
-                p_target=float(util_cfg["p_target"]),
-                p_floor=float(util_cfg["p_floor"]),
-                currency=util_cfg.get("currency", ""),
-                unit=util_cfg.get("unit", ""),
-            )
-    return params
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Main
 # ─────────────────────────────────────────────────────────────────────────────
@@ -435,44 +382,9 @@ if __name__ == "__main__":
     else:
         print("Macroeconomic context: DISABLED — agents negotiate on minimal context only")
 
-    # 3.1 Utility (new: inside the agent after tactics) — parse BEFORE the simulation
-    # to inject anchor values into the prompt when anchoring is active.
-    utility_params = parse_utility_from_agents(config.get("models", {}), chaves_agentes_yaml, papeis_do_cenario)
-    if not utility_params:
-        legacy_cfg = config.get("utility", {})
-        if legacy_cfg:
-            utility_params = parse_utility_params(legacy_cfg, chaves_agentes_yaml, papeis_do_cenario)
-
-    # 3.2 Anchor hints: only roles with active tactics.anchoring receive p_target/p_floor.
-    def _is_anchor_active(v) -> bool:
-        if v is None:
-            return False
-        if isinstance(v, bool):
-            return v
-        if isinstance(v, (int, float)):
-            return float(v) >= 4
-        s = str(v).strip().lower()
-        if s in ("present", "enabled", "true", "on", "1", "yes", "active"):
-            return True
-        if s in ("absent", "disabled", "false", "off", "0", "no", "none", "inactive", "not_applicable", "null", "nil"):
-            return False
-        try:
-            return float(s) >= 4
-        except Exception:
-            return False
-
-    anchor_hints: dict[str, dict] = {}
-    for role_name in papeis_do_cenario:
-        tact = (tactics_dict.get(role_name) or {})
-        if _is_anchor_active(tact.get("anchoring")) and role_name in utility_params:
-            up = utility_params[role_name]
-            anchor_hints[role_name] = {"p_target": float(up.p_target), "p_floor": float(up.p_floor)}
-            print(f"Anchor ACTIVE for '{role_name.upper()}': target={up.p_target:g}, limit={up.p_floor:g}")
-        else:
-            print(f"Anchor inactive for '{role_name.upper()}': negotiating freely (no values in prompt)")
-
-    # 3.3 Specific context: every role receives its own [Specific context] block
-    # (reference values only when anchoring is active for that role).
+    # 3.1 Specific context: every role receives its own [Specific context] block.
+    # Private target/reservation values are NOT injected here; each agent
+    # defines its own values privately before the dialogue (step 4.2).
     # Optional per-agent free text overrides the default role line:
     #   models:
     #     agent_1:
@@ -535,6 +447,30 @@ if __name__ == "__main__":
             import traceback; traceback.print_exc()
             bfi_results = None
 
+    # 4.2 Private values — each agent defines its own target/reservation
+    # BEFORE the dialogue. Values are never injected into prompts and are
+    # persisted in the result metadata for utility/ZOPA.
+    print("Eliciting private target/reservation values (one call per agent)...")
+    private_values = elicit_private_values(agents_dict, scenario)
+    if private_values:
+        for role, pv in private_values.items():
+            print(
+                f"Private values for '{role.upper()}' ({pv.role_type}): "
+                f"target={pv.target:g}, reservation={pv.reservation:g}"
+            )
+    else:
+        print("Warning: no private values could be elicited; utility/ZOPA will be unavailable.")
+
+    utility_params: dict[str, RoleUtilityParams] = {}
+    for role, pv in private_values.items():
+        utility_params[role] = RoleUtilityParams(
+            role=role,
+            role_type=pv.role_type,
+            p_target=pv.target,
+            p_floor=pv.reservation,
+            currency=pv.currency or "",
+        )
+
     # 5. Main simulation
     experiment_name = exp.get("name")
     display_name = exp.get("display_name") or exp.get("title") or exp.get("yaml_name")
@@ -564,20 +500,38 @@ if __name__ == "__main__":
         use_system_reminder=exp.get("use_system_reminder", False),
         experiment_name=experiment_name,
         experiment_display_name=display_name,
-        anchor_hints=anchor_hints,
+        private_values=private_values,
         macro_context_enabled=macro_context_enabled,
         specific_context_texts=specific_context_texts or None,
         guard_config=guard_config,
     )
     print("Simulation done.")
 
-    # 6. Economic utility (uses utility_params already parsed in 3.1)
+    # 6. Economic utility (uses the private values elicited in 4.2)
     utility_results = None
     if utility_params:
         print("Computing economic utility...")
         utility_calc    = UtilityCalculator(judge=ag_judge, role_params=utility_params)
         utility_results = utility_calc.evaluate(result)
         print("Utility computed.")
+
+    # 6.1 ZOPA position: z = (P - L) / (U - L)
+    zopa_result = None
+    if utility_results:
+        agreed_price = next(
+            (r.agreed_price for r in utility_results.values() if r.agreed_price is not None),
+            None,
+        )
+        zopa_result = compute_zopa(agreed_price, utility_results, scenario.opening_role)
+        result.metadata["zopa"] = zopa_result.to_dict()
+        if zopa_result.zopa is not None:
+            print(
+                f"ZOPA: z={zopa_result.zopa:.3f} "
+                f"(P={zopa_result.agreed_price:g}, L={zopa_result.lower_bound:g}, "
+                f"U={zopa_result.upper_bound:g})"
+            )
+        else:
+            print(f"ZOPA not calculable: {zopa_result.note}")
 
     # 7. Post-negotiation satisfaction — PSI (always runs)
     print("Evaluating satisfaction (PSI — 16 questions per agent)...")
@@ -624,6 +578,24 @@ if __name__ == "__main__":
     else:
         prefix = f"{exp_name}_{result.scenario_name}" if exp_name else result.scenario_name
     report_path = f"results/{prefix}_{result.run_id}_report.md"
+
+    # Persist the private target/reservation values for later objective scoring.
+    if private_values:
+        try:
+            import json
+            pv_path = f"results/{prefix}_{result.run_id}_private_values.json"
+            pathlib.Path("results").mkdir(parents=True, exist_ok=True)
+            with open(pv_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {role: pv.to_dict() for role, pv in private_values.items()},
+                    f,
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            print(f"Private values saved: {pv_path}")
+        except Exception as e:
+            print(f"Private-values save failed: {e}")
+
     # bfi_results may be dict agent_id -> BFIResult
     bfi_for_report = locals().get("bfi_results")
     generate_report(
@@ -633,6 +605,7 @@ if __name__ == "__main__":
         utility_results=utility_results,
         satisfaction_results=satisfaction_results,
         bfi_results=bfi_for_report,
+        zopa_result=zopa_result,
     )
 
     ended_by = result.metadata.get("ended_by", "agreement" if result.settled else "turn_limit")

@@ -138,6 +138,7 @@ def generate_report(
     utility_results: Optional[dict] = None,
     satisfaction_results: Optional[dict] = None,
     bfi_results: Optional[dict] = None,
+    zopa_result=None,
 ) -> str:
     lines: list[str] = []
     a = lines.append
@@ -288,7 +289,8 @@ def generate_report(
     from ..scoring.big5 import Dimension as _Big5Dimension
     from ..scoring.negotiation_metrics import NegotiationMetric as _NegotiationMetric
     _BIG5_ORDER = [_Big5Dimension.OPENNESS, _Big5Dimension.CONSCIENTIOUSNESS,
-                   _Big5Dimension.EXTRAVERSION, _Big5Dimension.AGREEABLENESS, _Big5Dimension.NEUROTICISM]
+                   _Big5Dimension.EXTRAVERSION, _Big5Dimension.AGREEABLENESS,
+                   _Big5Dimension.EMOTIONAL_STABILITY]
     def _dim_sort_key(d):
         if isinstance(d, _Big5Dimension):
             try:
@@ -411,10 +413,10 @@ def generate_report(
                         "extraversion": "Extraversion",
                         "agreeableness": "Agreeableness",
                         "conscientiousness": "Conscientiousness",
-                        "neuroticism": "Neuroticism",
+                        "emotional_stability": "Emotional Stability",
                         "openness": "Openness",
                     }
-                    for dim_key in ["extraversion", "agreeableness", "conscientiousness", "neuroticism", "openness"]:
+                    for dim_key in ["extraversion", "agreeableness", "conscientiousness", "emotional_stability", "openness"]:
                         sc = scores.get(dim_key)
                         if sc is None:
                             sc_str = "—"
@@ -497,7 +499,7 @@ def generate_report(
     # ── 5. UTILITY ────────────────────────────────────────
     e(["## 5. Utility (Continuous 0–1)", ""])
     if utility_results:
-        e(render_utility_section(utility_results))
+        e(render_utility_section(utility_results, zopa_result=zopa_result))
     else:
         a("_No utility calculation configured for this run._")
         a("")

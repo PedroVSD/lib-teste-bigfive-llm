@@ -12,6 +12,9 @@ Scales (Itens 1-44):
   AGR (9): 2,7,12,17,22,27,32,37,42 — Reverse: 2,12,27,37
   CON (9): 3,8,13,18,23,28,33,38,43 — Reverse: 8,18,23,43
   NEU (8): 4,9,14,19,24,29,34,39 — Reverse: 9,24,34
+    Reported on the Goldberg Emotional Stability pole: high = stable
+    (i.e., Emotional Stability = 6 - Neuroticism on the 1-5 scale), so the
+    forward/reverse keys are swapped in BFI_SCALES["emotional_stability"].
   OPEN (10): 5,10,15,20,25,30,35,40,41,44 — Reverse: 35,41 (SPSS: forward 5,10,15,20,25,30,40,44 + reverse 35,41)
 """
 
@@ -82,7 +85,9 @@ BFI_SCALES = {
     "extraversion": {"forward": [1, 11, 16, 26, 36], "reverse": [6, 21, 31]},
     "agreeableness": {"forward": [7, 17, 22, 32, 42], "reverse": [2, 12, 27, 37]},
     "conscientiousness": {"forward": [3, 13, 28, 33, 38], "reverse": [8, 18, 23, 43]},
-    "neuroticism": {"forward": [4, 14, 19, 29, 39], "reverse": [9, 24, 34]},
+    # BFI Neuroticism subscale reported as Goldberg Emotional Stability:
+    # ES = 6 - N, hence the swap of forward/reverse items.
+    "emotional_stability": {"forward": [9, 24, 34], "reverse": [4, 14, 19, 29, 39]},
     "openness": {"forward": [5, 10, 15, 20, 25, 30, 40, 44], "reverse": [35, 41]},
 }
 
@@ -91,7 +96,7 @@ BFI_TO_PERSONA = {
     "extraversion": "extraversion",
     "agreeableness": "agreeableness",
     "conscientiousness": "conscientiousness",
-    "neuroticism": "neuroticism",
+    "emotional_stability": "emotional_stability",
     "openness": "openness",
 }
 

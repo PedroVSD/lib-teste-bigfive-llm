@@ -9,16 +9,16 @@ from llm_negotiation_analyst.persona.tactics_builder import TacticsPromptBuilder
 class TestBig5Persona:
 
     def test_criacao_basica(self):
-        p = Big5Persona(agreeableness="positive", neuroticism="negative")
+        p = Big5Persona(agreeableness="positive", emotional_stability="negative")
         assert p.agreeableness == "positive"
-        assert p.neuroticism == "negative"
+        assert p.emotional_stability == "negative"
         assert p.openness is None
 
     def test_none_desativa(self):
-        p = Big5Persona(agreeableness="none", openness="NULL", neuroticism=None)
+        p = Big5Persona(agreeableness="none", openness="NULL", emotional_stability=None)
         assert p.agreeableness is None
         assert p.openness is None
-        assert p.neuroticism is None
+        assert p.emotional_stability is None
         assert p.specified_dimensions() == []
 
     def test_score_invalido_levanta_erro(self):
@@ -31,8 +31,8 @@ class TestBig5Persona:
             Big5Persona(agreeableness="maybe")
 
     def test_specified_dimensions(self):
-        p = Big5Persona(openness="positive", neuroticism="negative")
-        assert p.specified_dimensions() == ["openness", "neuroticism"]
+        p = Big5Persona(openness="positive", emotional_stability="negative")
+        assert p.specified_dimensions() == ["openness", "emotional_stability"]
 
     def test_to_dict_omite_none(self):
         p = Big5Persona(agreeableness="positive", extraversion="negative", openness="none")
@@ -40,7 +40,7 @@ class TestBig5Persona:
         assert "agreeableness" in d
         assert "extraversion" in d
         assert "openness" not in d
-        assert "neuroticism" not in d
+        assert "emotional_stability" not in d
 
     def test_from_dict_roundtrip(self):
         original = Big5Persona(openness="positive", conscientiousness="negative", agreeableness="positive")
@@ -49,7 +49,7 @@ class TestBig5Persona:
         assert restored.openness == "positive"
         assert restored.conscientiousness == "negative"
         assert restored.agreeableness == "positive"
-        assert restored.neuroticism is None
+        assert restored.emotional_stability is None
 
     def test_persona_sem_dimensoes(self):
         p = Big5Persona()
@@ -60,9 +60,9 @@ class TestBig5Persona:
         assert p.extra_instructions == "Use sports metaphors."
 
     def test_case_insensitive(self):
-        p = Big5Persona(agreeableness="POSITIVE", neuroticism="Negative", openness="NoNe")
+        p = Big5Persona(agreeableness="POSITIVE", emotional_stability="Negative", openness="NoNe")
         assert p.agreeableness == "positive"
-        assert p.neuroticism == "negative"
+        assert p.emotional_stability == "negative"
         assert p.openness is None
 
 
@@ -111,8 +111,15 @@ class TestPersonaPromptBuilder:
         # Must not contain explicit labels either
         assert "Openness" not in block or "Have a vivid" not in block  # openness not specified
 
+    def test_emotional_stability_positive_e_estavel(self):
+        p = Big5Persona(emotional_stability="positive")
+        block = self.builder.build(p)
+        assert "Remain calm under pressure." in block
+        assert "Am emotionally stable, not easily upset." in block
+        assert "Become anxious in new situations." not in block
+
     def test_negative_gera_polo_negativo_sem_rotulo(self):
-        p = Big5Persona(neuroticism="negative")
+        p = Big5Persona(emotional_stability="negative")
         block = self.builder.build(p)
         assert "Become anxious in new situations." in block
         assert "Worry about being embarrassed." in block
@@ -130,7 +137,7 @@ class TestPersonaPromptBuilder:
         assert "POSITIVE" not in block
 
     def test_none_nao_gera_bloco(self):
-        p = Big5Persona(neuroticism="none")
+        p = Big5Persona(emotional_stability="none")
         block = self.builder.build(p)
         assert block == ""
 
@@ -163,12 +170,12 @@ class TestPersonaPromptBuilder:
         assert "Personality Profile" not in block
 
     def test_multiplas_dimensoes(self):
-        p = Big5Persona(openness="positive", agreeableness="negative", neuroticism="positive")
+        p = Big5Persona(openness="positive", agreeableness="negative", emotional_stability="positive")
         block = self.builder.build(p)
         # Must contain phrases for each specified dimension
         assert "Have a vivid imagination." in block
         assert "Distrust people." in block
-        assert "Act without ulterior motives." in block
+        assert "Remain calm under pressure." in block
         # Must not contain phrases from unspecified dimensions
         assert "Take precautions." not in block  # conscientiousness
         assert "Like taking risks." not in block  # extraversion
@@ -254,7 +261,7 @@ class TestAgentPromptSeparation:
         from unittest.mock import Mock
         mock_adapter = Mock()
         mock_adapter.model = "test-model"
-        persona = Big5Persona(agreeableness="positive", neuroticism="negative", openness="positive")
+        persona = Big5Persona(agreeableness="positive", emotional_stability="negative", openness="positive")
         agent = NegotiationAgent(
             agent_id="test_candidate_test-model",
             role="candidate",

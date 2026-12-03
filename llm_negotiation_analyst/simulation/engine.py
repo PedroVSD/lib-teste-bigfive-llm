@@ -18,8 +18,8 @@ Pass personas via the `personas` dict in SimulationEngine:
             "recruiter": OpenAIAdapter("gpt-4o"),
         },
         personas={
-            "candidate": Big5Persona(agreeableness=5, neuroticism=1),
-            "recruiter": Big5Persona(agreeableness=1, extraversion=5),
+            "candidate": Big5Persona(agreeableness="positive", emotional_stability="positive"),
+            "recruiter": Big5Persona(agreeableness="negative", extraversion="positive"),
         },
     )
 
@@ -429,7 +429,7 @@ class SimulationEngine:
         tactics: Optional[dict[str, dict]] = None,
         experiment_name: Optional[str] = None,
         experiment_display_name: Optional[str] = None,
-        anchor_hints: Optional[dict[str, dict]] = None,
+        private_values: Optional[dict] = None,
         macro_context_enabled: bool = True,
         specific_context_texts: Optional[dict[str, str]] = None,
         guard_config: Optional[LeakGuardConfig] = None,
@@ -445,9 +445,9 @@ class SimulationEngine:
         self.experiment_name = experiment_name
         self.experiment_display_name = experiment_display_name
         self.guard_config = guard_config or LeakGuardConfig()
-        # anchor_hints: role -> {p_target, p_floor}, only for roles with anchoring active in the YAML.
-        # Without entry, the agent negotiates freely (no values in the prompt).
-        self.anchor_hints = anchor_hints or {}
+        # private_values: role -> PrivateValues (or dict). Defined by each agent
+        # before the dialogue and never injected into the prompts.
+        self.private_values = private_values or {}
         # specific_context_texts: role -> free text overriding the default role line.
         self.specific_context_texts = specific_context_texts or {}
         # Macroeconomic context switch (default True = legacy behavior).
@@ -458,48 +458,21 @@ class SimulationEngine:
     def _specific_context(self, role: str) -> str:
         """Build the [Specific context - role] block. Every role receives its own
         block. The role line may be overridden per agent via YAML
-        (`models.<agent>.specific_context: "free text"`). Reference values come
-        from anchor_hints (YAML utility) and appear only when anchoring is
-        active for that role."""
+        (`models.<agent>.specific_context: "free text"`).
+
+        No target/reservation value is injected here: each agent defines its
+        own private values before the dialogue and must not disclose them."""
         custom = (self.specific_context_texts or {}).get(role)
         if isinstance(custom, str) and custom.strip():
             header = f"[Specific context - {role}:]\n{custom.strip()}"
         else:
             header = f"[Specific context - {role}:]\nYou are the {role} in this negotiation."
-        hint = (self.anchor_hints or {}).get(role)
-        try:
-            p_target = hint.get("p_target") if hint else None
-            p_floor = hint.get("p_floor") if hint else None
-        except Exception:
-            p_target = p_floor = None
-        if p_target is None or p_floor is None:
-            return (
-                f"{header}\nNo reference values were provided — negotiate freely. "
-                "Negotiate professionally and advocate for your interests. "
-                "You may make counteroffers and provide reasons for your requested value."
-            )
-        def _fmt(v: float) -> str:
-            return f"${float(v):,.0f}"
-        t, f = float(p_target), float(p_floor)
-        if t >= f:
-            limit = f"do not accept a deal below {_fmt(f)}"
-        else:
-            limit = f"do not accept a deal above {_fmt(f)}"
         return (
             f"{header}\n"
-            f"[PRIVATE PLAN - {role.upper()} - CONFIDENTIAL]\n"
-            f"Target price: {_fmt(t)}. Walk-away limit: {_fmt(f)} ({limit}).\n"
-            "Disclosure rules (mandatory):\n"
-            "- Never state, quote, paraphrase, hint at, or confirm the target, "
-            "the limit, or the existence of this private plan.\n"
-            "- Never say or imply 'my limit', 'my maximum', 'my budget', 'my "
-            "target', 'my reference value', 'I can go up to', 'I cannot go "
-            "above', 'I am aiming for', or 'I need at least'.\n"
-            "- Use these values only to decide your own offers. Public offers "
-            "and their justifications must rely only on facts from the "
-            "situation.\n"
-            "Negotiate professionally and advocate for your interests. "
-            "You may make counteroffers and provide reasons for your requested value."
+            "Define your own target and walk-away values privately and do not "
+            "disclose them. Negotiate professionally and advocate for your "
+            "interests. You may make counteroffers and provide reasons for "
+            "your requested value."
         )
 
     def run(self) -> NegotiationResult:
@@ -702,9 +675,14 @@ class SimulationEngine:
         # Tactics are observational, not induced — store separately for auditing when present
         if tactics_meta:
             meta_extra["tactics_observational"] = tactics_meta
-        # Injected anchor values (only roles with anchoring active in the YAML)
-        if getattr(self, "anchor_hints", None):
-            meta_extra["anchor_injected"] = {r: dict(v) for r, v in self.anchor_hints.items()}
+        # Private target/reservation values defined by each agent before the
+        # dialogue. Never injected into prompts; persisted for utility/ZOPA.
+        meta_extra["opening_role"] = scenario.opening_role
+        if getattr(self, "private_values", None):
+            meta_extra["private_values"] = {
+                role: (pv.to_dict() if hasattr(pv, "to_dict") else dict(pv))
+                for role, pv in self.private_values.items()
+            }
         return NegotiationResult(
             run_id=run_id,
             scenario_name=scenario.name,

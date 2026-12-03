@@ -5,7 +5,7 @@ experiment:
   max_turns: 7
   use_system_reminder: true
 context:
-  enabled: false
+  enabled: true
   inflation: LOW
   interest_rates: LOW
   government: MARKET_FRIENDLY
@@ -22,7 +22,7 @@ models:
     max_tokens: 2048
     persona:
       agreeableness: positive
-      neuroticism: positive
+      emotional_stability: negative
       extraversion: positive
       openness: positive
       conscientiousness: positive
@@ -35,9 +35,6 @@ models:
       clarity: 4
       loss_aversion: 1
       fact_justification: 5
-    utility:
-      p_target: 3600
-      p_floor: 3100
   agent_2:
     provider: gemini
     name: gemma-4-26b-a4b-it
@@ -45,29 +42,26 @@ models:
     max_tokens: 2048
     persona:
       agreeableness: positive
-      neuroticism: positive
+      emotional_stability: negative
       extraversion: positive
       openness: positive
       conscientiousness: positive
       extra_instructions: You have carte blanche to raise salaries and benefits for
         whoever you are hiring
     tactics:
-      anchoring: enabled
+      anchoring: 2
       conditional_concession: 4
       value_creation: 5
       clarity: 4
       loss_aversion: 2
       fact_justification: 5
-    utility:
-      p_target: 2800
-      p_floor: 3300
   judge:
     provider: ollama
     name: gpt-oss:120b-cloud
     temperature: 0.0
     metrics:
     - agreeableness
-    - neuroticism
+    - emotional_stability
     - extraversion
     - openness
     - conscientiousness

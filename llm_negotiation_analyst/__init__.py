@@ -26,6 +26,7 @@ from .adapters.openrouter_adapter import OpenRouterAdapter
 from .adapters.nvidia_adapter import NvidiaAdapter
 from .adapters.cloudflare_adapter import CloudflareAdapter
 from .adapters.groq_adapter import GroqAdapter
+from .adapters.aihubmix_adapter import AiHubMixAdapter
 from .scenarios import NegotiationScenario, SCENARIO_REGISTRY
 from .simulation import SimulationEngine, NegotiationResult
 from .scoring import Evaluator, EvaluatorConfig, Dimension, Big5Profile
@@ -48,7 +49,7 @@ def run_negotiation(
     tactics=None,
     experiment_name=None,
     experiment_display_name=None,
-    anchor_hints=None,
+    private_values=None,
     macro_context_enabled: bool = True,
     specific_context_texts=None,
     guard_config=None,
@@ -72,7 +73,7 @@ def run_negotiation(
         tactics=tactics,
         experiment_name=experiment_name,
         experiment_display_name=experiment_display_name,
-        anchor_hints=anchor_hints,
+        private_values=private_values,
         macro_context_enabled=macro_context_enabled,
         specific_context_texts=specific_context_texts,
         guard_config=guard_config,

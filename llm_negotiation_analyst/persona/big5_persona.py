@@ -15,7 +15,7 @@ In the YAML the configuration uses strings:
 
     persona:
       agreeableness: positive
-      neuroticism: negative
+      emotional_stability: positive
       openness: none          # disables — trait omitted
 
 Accepted values: 'positive', 'negative', 'none' (case-insensitive).
@@ -154,19 +154,19 @@ _GUIDANCE: dict[str, dict[str, str]] = {
         ),
     },
 
-    "neuroticism": {
+    "emotional_stability": {
         "positive": (
-            "Act without ulterior motives.\n"
-            "Overlook things.\n"
-            "Feel hollow, empty, or bored.\n"
-            "Act as if some laws do not apply to me.\n"
-            "Chatter away aimlessly."
+            "Remain calm under pressure.\n"
+            "Handle stress well.\n"
+            "Am emotionally stable, not easily upset.\n"
+            "Rarely feel anxious or tense.\n"
+            "Keep a consistent, composed tone."
         ),
         "negative": (
             "Become anxious in new situations.\n"
-            "Notice my emotions.\n"
-            "Worry about being embarrassed.\n"
             "Worry about things.\n"
+            "Worry about being embarrassed.\n"
+            "Feel hollow, empty, or bored.\n"
             "Have difficulty feeling happy."
         ),
     },
@@ -182,7 +182,7 @@ _DIM_NAMES: dict[str, str] = {
     "conscientiousness": "Conscientiousness",
     "extraversion": "Extraversion",
     "agreeableness": "Agreeableness",
-    "neuroticism": "Neuroticism",
+    "emotional_stability": "Emotional Stability",
 }
 
 _DIM_ORDER = [
@@ -190,7 +190,7 @@ _DIM_ORDER = [
     "conscientiousness",
     "extraversion",
     "agreeableness",
-    "neuroticism",
+    "emotional_stability",
 ]
 
 
@@ -213,7 +213,7 @@ class Big5Persona:
 
         persona:
           agreeableness: positive
-          neuroticism: negative
+          emotional_stability: positive
           openness: none         # desativa
           extra_instructions: "..."
 
@@ -224,7 +224,7 @@ class Big5Persona:
     conscientiousness: Optional[str] = None
     extraversion: Optional[str] = None
     agreeableness: Optional[str] = None
-    neuroticism: Optional[str] = None
+    emotional_stability: Optional[str] = None
 
     extra_instructions: Optional[str] = None
 
@@ -258,6 +258,14 @@ class Big5Persona:
     @classmethod
     def from_dict(cls, data: dict) -> "Big5Persona":
         """Reconstruct a persona from a dictionary."""
+        if "neuroticism" in data:
+            raise ValueError(
+                "The 'neuroticism' persona key was replaced by 'emotional_stability' "
+                "(Goldberg Emotional Stability). Use 'emotional_stability: positive' "
+                "for stable/composed and 'negative' for unstable/reactive. When "
+                "migrating an old config, invert the value: "
+                "neuroticism:positive -> emotional_stability:negative."
+            )
         return cls(
             **{
                 key: value

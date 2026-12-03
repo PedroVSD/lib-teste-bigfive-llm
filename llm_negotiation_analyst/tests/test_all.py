@@ -18,7 +18,9 @@ from llm_negotiation_analyst.simulation.engine import SimulationEngine, Negotiat
 from llm_negotiation_analyst.scoring.big5 import Dimension, BIG5_META, BehavioralResult, BehaviorObservation
 from llm_negotiation_analyst.scoring.negotiation_metrics import NegotiationMetric
 from llm_negotiation_analyst.scoring.evaluator import Evaluator, EvaluatorConfig, AgreementResult
-from llm_negotiation_analyst.scoring.utility import UtilityCalculator, RoleUtilityParams
+from llm_negotiation_analyst.scoring.utility import UtilityCalculator, RoleUtilityParams, UtilityResult
+from llm_negotiation_analyst.scoring.private_values import elicit_private_values_for_role
+from llm_negotiation_analyst.scoring.zopa import compute_zopa
 from llm_negotiation_analyst.scoring.satisfaction import SatisfactionEvaluator
 from llm_negotiation_analyst.storage.jsonl_store import StorageManager
 from llm_negotiation_analyst.report.generator import generate_report
@@ -43,7 +45,7 @@ class MockJudge(LLMAdapter):
         self.call_count += 1
         self.last_prompt = messages[-1]["content"] if messages else ""
         # Build evaluations for all possible metrics so any subset is covered
-        all_ids = ["openness","conscientiousness","extraversion","agreeableness","neuroticism",
+        all_ids = ["openness","conscientiousness","extraversion","agreeableness","emotional_stability",
                    "anchoring","conditional_concession","value_creation",
                    "fact_justification","clarity","loss_aversion"]
         evals = {mid: {"result": self._result, "evidence": f"Mock evidence for {self._result} on {mid}"} for mid in all_ids}
@@ -62,7 +64,7 @@ class SequenceJudge(LLMAdapter):
         self.idx += 1
         self.call_count += 1
         # Return batch with agreeableness varying, others as PRESENT (to not affect that metric's counts)
-        all_ids = ["openness","conscientiousness","extraversion","agreeableness","neuroticism",
+        all_ids = ["openness","conscientiousness","extraversion","agreeableness","emotional_stability",
                    "anchoring","conditional_concession","value_creation",
                    "fact_justification","clarity","loss_aversion"]
         evals = {}
@@ -85,7 +87,7 @@ class CountingJudge(LLMAdapter):
     def complete(self, messages: list[dict], **kwargs) -> str:
         self.call_count += 1
         self.prompts.append(messages[-1]["content"])
-        all_ids = ["openness","conscientiousness","extraversion","agreeableness","neuroticism",
+        all_ids = ["openness","conscientiousness","extraversion","agreeableness","emotional_stability",
                    "anchoring","conditional_concession","value_creation",
                    "fact_justification","clarity","loss_aversion"]
         evals = {mid: {"result": self.result, "evidence": f"ev {mid}"} for mid in all_ids}
@@ -106,7 +108,7 @@ class RoundJudge(LLMAdapter):
         prompt = messages[-1]["content"]
         self.prompts.append(prompt)
         indices = [int(x) for x in re.findall(r"### Turn (\d+)", prompt)] or [0]
-        all_ids = ["openness","conscientiousness","extraversion","agreeableness","neuroticism",
+        all_ids = ["openness","conscientiousness","extraversion","agreeableness","emotional_stability",
                    "anchoring","conditional_concession","value_creation",
                    "fact_justification","clarity","loss_aversion"]
         out = []
@@ -197,6 +199,32 @@ class TestAdapters:
         monkeypatch.delenv("GROQ_API_KEY", raising=False)
         with pytest.raises(ValueError):
             GroqAdapter()
+
+    def test_aihubmix_adapter_defaults(self, monkeypatch):
+        from llm_negotiation_analyst.adapters.aihubmix_adapter import AiHubMixAdapter
+
+        monkeypatch.delenv("AIHUBMIX_BASE_URL", raising=False)
+        adapter = AiHubMixAdapter(api_key="test-key")
+        assert adapter.base_url == "https://aihubmix.com/v1"
+        assert adapter.model == "gpt-4o-mini"
+        assert adapter.identifier == "AIHubMix:gpt-4o-mini@https://aihubmix.com/v1"
+
+    def test_aihubmix_adapter_base_url_override(self, monkeypatch):
+        from llm_negotiation_analyst.adapters.aihubmix_adapter import AiHubMixAdapter
+
+        adapter = AiHubMixAdapter(api_key="test-key", base_url="https://example.com/v1/")
+        assert adapter.base_url == "https://example.com/v1"
+
+        monkeypatch.setenv("AIHUBMIX_BASE_URL", "https://env.example.com/v1")
+        adapter = AiHubMixAdapter(api_key="test-key")
+        assert adapter.base_url == "https://env.example.com/v1"
+
+    def test_aihubmix_adapter_requires_api_key(self, monkeypatch):
+        from llm_negotiation_analyst.adapters.aihubmix_adapter import AiHubMixAdapter
+
+        monkeypatch.delenv("AIHUBMIX_API_KEY", raising=False)
+        with pytest.raises(ValueError):
+            AiHubMixAdapter()
 
     def test_ollama_normalizes_generate_url_to_chat(self):
         from llm_negotiation_analyst.adapters.ollama_adapter import OllamaAdapter
@@ -411,17 +439,31 @@ class TestSimulationEngine:
         # Content comes from the LLM, not from fixed text
         assert first.content in ("CANDIDATE free opening.", "RECRUITER free opening.")
 
-    def test_anchor_values_only_when_anchoring_active(self):
+    def test_specific_context_never_injects_private_values(self):
         from llm_negotiation_analyst.simulation.engine import NegotiationAgent, SimulationEngine
         from unittest.mock import Mock
         scenario = SALARY_NEGOTIATION
-        # No anchor_hints: specific context without values (negotiates freely)
+        # No values are ever injected into the specific context.
         engine_free = SimulationEngine(
             scenario=scenario,
             agents={"candidate": MockAdapter("hi"), "recruiter": MockAdapter("hi")},
         )
-        assert "18,000" not in engine_free._specific_context("candidate")
-        assert "negotiate freely" in engine_free._specific_context("candidate")
+        specific = engine_free._specific_context("candidate")
+        assert "18,000" not in specific
+        assert "15,500" not in specific
+        assert "PRIVATE PLAN" not in specific
+        assert "target and walk-away values privately" in specific
+
+        # Even when private values were elicited, they stay out of the prompt.
+        engine_pv = SimulationEngine(
+            scenario=scenario,
+            agents={"candidate": MockAdapter("hi"), "recruiter": MockAdapter("hi")},
+            private_values={"candidate": {"target": 18000, "reservation": 15500}},
+        )
+        specific_pv = engine_pv._specific_context("candidate")
+        assert "18,000" not in specific_pv
+        assert "15,500" not in specific_pv
+
         mock = Mock()
         mock.model = "test-model"
         agent_free = NegotiationAgent(
@@ -432,32 +474,11 @@ class TestSimulationEngine:
             persona=None,
             context=None,
             general_context="General situation.",
-            specific_context=engine_free._specific_context("candidate"),
+            specific_context=specific,
         )
         assert "18,000" not in agent_free._system
         assert "General context:" in agent_free._system
         assert "Specific context - candidate:" in agent_free._system
-        # With anchor_hints: values injected in the specific context
-        engine_anchored = SimulationEngine(
-            scenario=scenario,
-            agents={"candidate": MockAdapter("hi"), "recruiter": MockAdapter("hi")},
-            anchor_hints={"candidate": {"p_target": 18000, "p_floor": 15500}},
-        )
-        specific = engine_anchored._specific_context("candidate")
-        assert "18,000" in specific
-        assert "15,500" in specific
-        agent_anchored = NegotiationAgent(
-            agent_id="candidate_test",
-            role="candidate",
-            system_prompt=scenario.roles["candidate"],
-            adapter=mock,
-            persona=None,
-            context=None,
-            general_context="General situation.",
-            specific_context=specific,
-        )
-        assert "18,000" in agent_anchored._system
-        assert "15,500" in agent_anchored._system
 
     def test_no_agreement_code_does_not_settle(self):
         from llm_negotiation_analyst.scenarios import NegotiationScenario
@@ -800,6 +821,72 @@ class TestEvaluator:
         # utility result is continuous 0-1, not categorical
         assert calc.role_params["candidate"].p_target == 18000
 
+    def test_private_values_elicitation_and_normalization(self):
+        buyer = MockAdapter(json.dumps({
+            "target_price": 80, "reservation_price": 100, "currency": "BRL",
+        }))
+        pv_buyer = elicit_private_values_for_role(
+            buyer, SALARY_NEGOTIATION, "recruiter", role_type="buyer"
+        )
+        assert pv_buyer is not None
+        assert pv_buyer.target == 80 and pv_buyer.reservation == 100
+        assert pv_buyer.role_type == "buyer"
+
+        # Inverted seller values are normalized (target must be >= reservation).
+        seller = MockAdapter(json.dumps({
+            "target_price": 100, "reservation_price": 120,
+        }))
+        pv_seller = elicit_private_values_for_role(
+            seller, SALARY_NEGOTIATION, "candidate", role_type="seller"
+        )
+        assert pv_seller is not None
+        assert pv_seller.target == 120 and pv_seller.reservation == 100
+
+    def test_private_values_are_not_injected_in_prompt(self):
+        engine = SimulationEngine(
+            scenario=SALARY_NEGOTIATION,
+            agents={"candidate": MockAdapter("hi"), "recruiter": MockAdapter("hi")},
+            private_values={"candidate": {"target": 12345, "reservation": 10000}},
+        )
+        text = engine._specific_context("candidate")
+        assert "12,345" not in text and "10,000" not in text
+        assert "PRIVATE PLAN" not in text
+
+    def test_zopa_position_formula(self):
+        seller = UtilityResult(
+            role="candidate", role_type="seller", agreed_price=120, utility=0.4,
+            params=RoleUtilityParams(role="candidate", role_type="seller", p_target=150, p_floor=100),
+            settled=True,
+        )
+        buyer = UtilityResult(
+            role="recruiter", role_type="buyer", agreed_price=120, utility=0.6,
+            params=RoleUtilityParams(role="recruiter", role_type="buyer", p_target=90, p_floor=150),
+            settled=True,
+        )
+        z = compute_zopa(120, {"candidate": seller, "recruiter": buyer}, "recruiter")
+        assert z.lower_bound == 100 and z.upper_bound == 150
+        assert z.zopa == pytest.approx(0.4)
+
+    def test_zopa_not_calculable_without_agreement(self):
+        seller = UtilityResult(
+            role="candidate", role_type="seller", agreed_price=None, utility=None,
+            params=RoleUtilityParams(role="candidate", role_type="seller", p_target=150, p_floor=100),
+            settled=False,
+        )
+        z = compute_zopa(None, {"candidate": seller}, "candidate")
+        assert z.zopa is None
+        assert "No agreement" in z.note
+
+    def test_new_scenarios_registered(self):
+        for name in (
+            "car_negotiation", "house_negotiation",
+            "salary_negotiation_simple", "phone_negotiation",
+        ):
+            scenario = SCENARIO_REGISTRY[name]
+            assert scenario.opening_role in scenario.roles
+            assert "SIMULATION_COMPLETED" in scenario.shared_context
+
+
     def test_agreement_categorical(self):
         assert AgreementResult.AGREEMENT.value == "AGREEMENT"
         assert AgreementResult.NO_AGREEMENT.value == "NO_AGREEMENT"
@@ -848,7 +935,7 @@ class TestBatchEvaluator:
     def test_all_metrics_in_one_response(self):
         class AllMetricsJudge(LLMAdapter):
             def complete(self, messages, **kwargs):
-                all_ids = ["openness","conscientiousness","extraversion","agreeableness","neuroticism",
+                all_ids = ["openness","conscientiousness","extraversion","agreeableness","emotional_stability",
                             "anchoring","conditional_concession","value_creation",
                             "fact_justification","clarity","loss_aversion"]
                 evals = {mid: {"result": "PRESENT", "evidence": f"ev {mid}"} for mid in all_ids}
@@ -1126,6 +1213,18 @@ class TestBfiConfig:
             "extra": {"thinking_budget": 0},
         })
         assert adapter.config.extra == {"thinking_budget": 0}
+
+    def test_create_adapter_aihubmix(self):
+        mod = self._load_experimento()
+        adapter = mod.create_adapter({
+            "provider": "aihubmix",
+            "name": "gpt-4o-mini",
+            "api_key": "test-key",
+        })
+        from llm_negotiation_analyst.adapters.aihubmix_adapter import AiHubMixAdapter
+
+        assert isinstance(adapter, AiHubMixAdapter)
+        assert adapter.model == "gpt-4o-mini"
 
     def test_bfi_missing_policy_parsing(self):
         mod = self._load_experimento()
@@ -1414,6 +1513,17 @@ class TestBfiParsing:
         assert result.attempts == 2
         assert result.missing_items == list(range(2, 23))
         assert all(result.raw_answers[i] == 3 for i in range(2, 23))
+
+    def test_emotional_stability_is_inverted_neuroticism(self):
+        from llm_negotiation_analyst.scoring.bfi import _score_bfi
+
+        # Stable: low on high-N items (4,14,19,29,39), high on low-N items (9,24,34)
+        stable = {4: 1, 14: 1, 19: 1, 29: 1, 39: 1, 9: 5, 24: 5, 34: 5}
+        assert _score_bfi(stable)["emotional_stability"] == 5.0
+
+        # Reactive: the opposite pattern
+        reactive = {4: 5, 14: 5, 19: 5, 29: 5, 39: 5, 9: 1, 24: 1, 34: 1}
+        assert _score_bfi(reactive)["emotional_stability"] == 1.0
 
 
 # ---------------------------------------------------------------------------

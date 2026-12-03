@@ -185,20 +185,21 @@ def test_structured_instruction_requires_private_value_check():
     assert "my limit" in CONFIDENTIALITY_INSTRUCTION
 
 
-def test_specific_context_marks_plan_as_confidential():
+def test_specific_context_never_contains_private_plan():
     from llm_negotiation_analyst.scenarios import SALARY_NEGOTIATION
     from llm_negotiation_analyst.simulation.engine import SimulationEngine
 
     engine = SimulationEngine(
         scenario=SALARY_NEGOTIATION,
         agents={"candidate": PlainAdapter("ok"), "recruiter": PlainAdapter("ok")},
-        anchor_hints={"candidate": {"p_target": 18000, "p_floor": 15500}},
+        private_values={"candidate": {"target": 18000, "reservation": 15500}},
     )
     text = engine._specific_context("candidate")
-    assert "PRIVATE PLAN - CANDIDATE - CONFIDENTIAL" in text
-    assert "Never state, quote, paraphrase" in text
-    assert "my limit" in text
-    assert "$18,000" in text and "$15,500" in text
+    assert "PRIVATE PLAN" not in text
+    assert "Never state, quote, paraphrase" not in text
+    assert "my limit" not in text
+    assert "$18,000" not in text and "$15,500" not in text
+    assert "target and walk-away values privately" in text
 
 
 # ---------------------------------------------------------------------------

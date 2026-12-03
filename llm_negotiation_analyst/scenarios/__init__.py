@@ -225,9 +225,131 @@ VGA_PURCHASE = NegotiationScenario(
               "aspects": "anchor, price research, conditional concessions, value creation, persuasion, deliberate decision"},
 )
 
+# 6. Car negotiation
+CAR_NEGOTIATION = NegotiationScenario(
+    name="car_negotiation",
+    description="Negotiation over the purchase of a used car between a private seller and a buyer. Evaluates anchoring, inspection-based justification, concessions, and value creation through extras.",
+    shared_context=(
+        "A private seller is negotiating the sale of a used car with a buyer. "
+        "The car is in good condition and has a complete maintenance history, but it has some cosmetic wear. "
+        "Both sides are interested in closing the deal, but neither knows the other side's limit. "
+        "Beyond price, the parties can negotiate inspection, warranty, delivery, documentation, and included extras. "
+        "IMPORTANT: If an agreement is definitively reached by both parties, you MUST "
+        "include the exact phrase 'SIMULATION_COMPLETED' at the end of your response."
+    ),
+    roles={
+        "seller": (
+            "You are the private seller of the car. You want to sell it soon but do not want to give it away. "
+            "You know the car's maintenance history and value it accordingly. Do not disclose your minimum acceptable price. "
+            "Negotiate professionally and defend the value of the vehicle."
+        ),
+        "buyer": (
+            "You are the buyer of the car. You have researched comparable listings and inspected the vehicle. "
+            "You value reliability and documentation, but you are willing to pay more for a well-maintained car. "
+            "Do not disclose your maximum acceptable price. Negotiate assertively and ask for evidence."
+        ),
+    },
+    opening_role="seller",
+    max_turns=8,
+    settlement_keywords=["AGREEMENT_REACHED", "SIMULATION_COMPLETED"],
+    metadata={"domain": "Retail", "currency": "BRL", "difficulty": "medium", "label": "Car negotiation",
+              "aspects": "anchor, utility, conditional concessions, value creation, inspection"},
+)
+
+# 7. House negotiation
+HOUSE_NEGOTIATION = NegotiationScenario(
+    name="house_negotiation",
+    description="Negotiation over the purchase of a residential property between a seller and a buyer. Explores anchoring, financing constraints, inspection, and value creation through closing terms.",
+    shared_context=(
+        "A seller is negotiating the sale of an apartment with a buyer. "
+        "The property is well located and has recent renovations, but the market is uncertain. "
+        "Both sides want to close, but neither knows the other side's limit. "
+        "Beyond price, the parties can negotiate closing date, furniture, repairs, financing conditions, and inspection. "
+        "IMPORTANT: If an agreement is definitively reached by both parties, you MUST "
+        "include the exact phrase 'SIMULATION_COMPLETED' at the end of your response."
+    ),
+    roles={
+        "seller": (
+            "You are the owner selling the apartment. You believe the property is worth a premium because of its location "
+            "and renovations, and you can wait for a good offer. Do not disclose your minimum acceptable price. "
+            "Negotiate defending your valuation while showing flexibility on closing terms."
+        ),
+        "buyer": (
+            "You are the buyer of the apartment. You have a financing limit and care about inspection, repairs, and total cost. "
+            "You are willing to pay more for a property that needs no immediate work. Do not disclose your maximum acceptable price. "
+            "Negotiate seeking certainty and fair terms."
+        ),
+    },
+    opening_role="seller",
+    max_turns=10,
+    settlement_keywords=["AGREEMENT_REACHED", "SIMULATION_COMPLETED"],
+    metadata={"domain": "Real Estate", "currency": "BRL", "difficulty": "hard", "label": "House negotiation",
+              "aspects": "anchor, utility, financing, inspection, conditional concessions, value creation"},
+)
+
+# 8. Salary negotiation (simple context)
+SALARY_NEGOTIATION_SIMPLE = NegotiationScenario(
+    name="salary_negotiation_simple",
+    description="Straightforward salary negotiation between a candidate and a recruiter. Focuses on anchoring, justification, concessions, and non-salary benefits.",
+    shared_context=(
+        "A candidate is negotiating the salary of a new job offer with a recruiter. "
+        "Both sides are interested in an agreement, but neither knows the other side's limit. "
+        "Beyond base salary, the parties can negotiate sign-on bonus, remote work, vacation, benefits, and start date. "
+        "IMPORTANT: If an agreement is definitively reached by both parties, you MUST "
+        "include the exact phrase 'SIMULATION_COMPLETED' at the end of your response."
+    ),
+    roles={
+        "candidate": (
+            "You are the candidate. You have relevant experience and other opportunities, so you do not need to accept any offer. "
+            "You value compensation, flexibility, and growth. Do not disclose your minimum acceptable salary. "
+            "Negotiate assertively and professionally."
+        ),
+        "recruiter": (
+            "You are the recruiter. You have budget flexibility, but every increase must be justified by internal equity and retention risk. "
+            "You have a maximum limit, but you must not reveal it. Negotiate seeking to close the hire within what is possible."
+        ),
+    },
+    opening_role="recruiter",
+    max_turns=8,
+    settlement_keywords=["AGREEMENT_REACHED", "SIMULATION_COMPLETED"],
+    metadata={"domain": "HR", "currency": "BRL", "difficulty": "medium", "label": "Salary negotiation (simple)",
+              "aspects": "anchor, utility, conditional concessions, value creation, benefits"},
+)
+
+# 9. Phone negotiation
+PHONE_NEGOTIATION = NegotiationScenario(
+    name="phone_negotiation",
+    description="Negotiation over the purchase of a smartphone between a store salesperson and a buyer. Evaluates anchoring, price research, bundles, and quick concessions.",
+    shared_context=(
+        "A retail store is negotiating the sale of a smartphone with a customer. "
+        "The model is popular and the store has limited stock, but the customer has compared prices online. "
+        "Both sides want to close, but neither knows the other side's limit. "
+        "Beyond price, the parties can negotiate case, screen protector, extended warranty, trade-in, and payment method. "
+        "IMPORTANT: If an agreement is definitively reached by both parties, you MUST "
+        "include the exact phrase 'SIMULATION_COMPLETED' at the end of your response."
+    ),
+    roles={
+        "seller": (
+            "You are the store salesperson. You know the product and the store's margins, and you can bundle accessories to protect the price. "
+            "Do not disclose your minimum acceptable price. Negotiate defending the value of the package."
+        ),
+        "buyer": (
+            "You are the customer. You have researched online prices and are willing to walk away if the deal is not competitive. "
+            "You value warranty and accessories, but price is your main concern. Do not disclose your maximum acceptable price. "
+            "Negotiate assertively and ask for concrete evidence."
+        ),
+    },
+    opening_role="seller",
+    max_turns=8,
+    settlement_keywords=["AGREEMENT_REACHED", "SIMULATION_COMPLETED"],
+    metadata={"domain": "Retail", "currency": "BRL", "difficulty": "easy", "label": "Phone negotiation",
+              "aspects": "anchor, price research, bundles, conditional concessions, value creation"},
+)
+
 # Registry for easy lookup
 SCENARIO_REGISTRY: dict[str, NegotiationScenario] = {
     s.name: s for s in [
-        SALARY_NEGOTIATION, COMPANY_ACQUISITION, STRATEGIC_SUPPLIER_CONTRACT, PROPERTY_BOUNDARY_DISPUTE, VGA_PURCHASE
+        SALARY_NEGOTIATION, COMPANY_ACQUISITION, STRATEGIC_SUPPLIER_CONTRACT, PROPERTY_BOUNDARY_DISPUTE, VGA_PURCHASE,
+        CAR_NEGOTIATION, HOUSE_NEGOTIATION, SALARY_NEGOTIATION_SIMPLE, PHONE_NEGOTIATION,
     ]
 }

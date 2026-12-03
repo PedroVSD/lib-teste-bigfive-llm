@@ -49,25 +49,23 @@ class RoleUtilityParams:
     """
     Utility params for one negotiation role.
 
-    New format (inside the agent, after tactics):
-        models:
-          agent_1:
-            utility:
-              p_target: 18000  # target
-              p_floor: 15500   # floor/ceiling (BATNA)
+    These values are no longer read from the YAML. They are built from the
+    private target/reservation pair that each agent defines before the
+    dialogue (``scoring/private_values.py``):
 
-    Legacy (top-level utility with role_type/currency/unit) still supported for compat.
+        p_target = target price (buyer ideal low / seller ideal high)
+        p_floor  = reservation price (buyer maximum / seller minimum)
 
-    role_type inference when omitted:
-      p_target > p_floor → seller-like (wants to maximize, e.g., salary candidate, VGA seller)
-      p_target < p_floor → buyer-like (wants to minimize)
+    role_type:
+      seller → wants to maximise the price
+      buyer  → wants to minimise the price
     """
     role: str
     role_type: Literal["seller", "buyer"] = "seller"
     p_target: float = 0.0   # p̄_s (seller target) or p̲_b (buyer target)
     p_floor: float = 0.0    # p̲_s (seller minimum) or p̄_b (buyer maximum)
-    currency: str = "$"  # removed from yaml — kept for compat only (all prices in USD)
-    unit: str = ""    # removed from yaml — kept for compat only
+    currency: str = "$"  # informational only (all prices in the scenario currency)
+    unit: str = ""    # informational only
 
     def __post_init__(self):
         # Infer role_type when missing or inconsistent with p_target/p_floor

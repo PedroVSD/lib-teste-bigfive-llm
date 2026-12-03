@@ -6,4 +6,5 @@ from .openrouter_adapter import OpenRouterAdapter
 from .nvidia_adapter import NvidiaAdapter
 from .cloudflare_adapter import CloudflareAdapter
 from .groq_adapter import GroqAdapter
+from .aihubmix_adapter import AiHubMixAdapter
 #from .anthropic_adapter import AnthropicAdapter

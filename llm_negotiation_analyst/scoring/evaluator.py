@@ -177,7 +177,7 @@ _JUDGE_SYSTEM_ROUND = """You are an expert researcher in behavioral economics, p
 You will be given:
   - The negotiation context (scenario description)
   - The two turns of the round, each with speaker role and complete response (no history is resent — the other turn in the round is the context)
-  - The list of metrics to evaluate. Big Five traits follow Goldberg: Openness to Experience; Conscientiousness; Extraversion; Agreeableness; Neuroticism. Each metric has its poles and behavioral anchors for PRESENT and ABSENT.
+  - The list of metrics to evaluate. Big Five traits follow Goldberg: Openness to Experience; Conscientiousness; Extraversion; Agreeableness; Emotional Stability. Each metric has its poles and behavioral anchors for PRESENT and ABSENT.
 
 Rules:
   - Evaluate EACH turn in this round as a single unit, considering the other turn in the round as context.
@@ -218,7 +218,8 @@ _REPAIR_NUDGE = """Your previous reply was not valid JSON matching the required 
 @dataclass
 class EvaluatorConfig:
     dimensions: list[AnyMetric] = field(default_factory=list)
-    # legacy compat: score_per_turn / invert_neuroticism kept but ignored
+    # legacy compat: score_per_turn / invert_neuroticism kept but ignored;
+    # Emotional Stability is now the positive pole (high = stable).
     score_per_turn: bool = True
     invert_neuroticism: bool = False
     # cost control: round-batch retries with a JSON-repair nudge before falling

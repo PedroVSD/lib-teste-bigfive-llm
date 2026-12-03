@@ -121,13 +121,13 @@ Keys `agent_1`, `agent_2`, ... map in order onto the scenario `roles` (`experime
 ```yaml
 models:
   agent_1:   # → scenario 1st role (e.g., candidate in salary_negotiation)
-    provider: "ollama"         # ollama / ollama_local / gemini / openai / lmstudio / deepseek / openrouter / nvidia / cloudflare / groq
+    provider: "ollama"         # ollama / ollama_local / gemini / openai / lmstudio / deepseek / openrouter / nvidia / cloudflare / groq / aihubmix
     name: "gemma4:31b-cloud"   # model name on the provider
     temperature: 0.5           # 0.0 deterministic — 1.0 creative
     max_tokens: 2048           # generation limit (4096 avoids cutoffs)
-    persona:                   # Big Five — bipolar
+    persona:                   # Big Five — bipolar (Goldberg)
       agreeableness: positive  # positive / negative / none (or null/~)
-      neuroticism: negative
+      emotional_stability: positive   # positive = stable, negative = reactive
       extraversion: positive
       openness: none           # disables
       conscientiousness: positive
@@ -157,8 +157,8 @@ models:
     name: "gpt-oss:120b-cloud"
     temperature: 0.0
     metrics:                   # which dimensions the judge evaluates (1 call per 2-turn round, no history)
-      - "agreeableness"        # Big Five: openness, conscientiousness, extraversion, agreeableness, neuroticism
-      - "neuroticism"
+      - "agreeableness"        # Big Five: openness, conscientiousness, extraversion, agreeableness, emotional_stability
+      - "emotional_stability"
       - "extraversion"
       - "openness"
       - "conscientiousness"
@@ -166,6 +166,21 @@ models:
       - "clarity"              # Argumentation: fact_justification, clarity
       - "fact_justification"
       - "loss_aversion"        # Biases: loss_aversion
+      - "value_creation"
+
+  second_judge:                # optional; enables per-turn IRR (stored in confidence)
+    provider: "ollama"
+    name: "gemma4:31b-cloud"
+    temperature: 0.0
+    metrics:                   # same metric list as the primary judge
+      - "agreeableness"
+      - "emotional_stability"
+      - "extraversion"
+      - "openness"
+      - "conscientiousness"
+      - "anchoring"
+      - "loss_aversion"
+      - "conditional_concession"
       - "value_creation"
 ```
 
@@ -183,6 +198,7 @@ models:
 | `nvidia` | `NvidiaAdapter` | `NVIDIA_API_KEY` + `NVIDIA_BASE_URL` (default `https://integrate.api.nvidia.com/v1`) |
 | `cloudflare` | `CloudflareAdapter` (Workers AI) | `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` |
 | `groq` | `GroqAdapter` | `GROQ_API_KEY` + `GROQ_BASE_URL` (default `https://api.groq.com/openai/v1`) |
+| `aihubmix` | `AiHubMixAdapter` | `AIHUBMIX_API_KEY` + `AIHUBMIX_BASE_URL` (default `https://aihubmix.com/v1`) |
 
 Optional provider parameters go in an `extra:` mapping and are forwarded to the adapter (`AdapterConfig.extra`). Example for Gemini/Gemma thinking models:
 
@@ -240,11 +256,13 @@ Missing items are recorded in `BFIResult.missing_items` and flagged in the repor
 |---|---|---|---|
 | `agreeableness` | Cooperative/pro-social | Competitive/adversarial | disables |
 | `conscientiousness` | Organized/precise | Impulsive/vague | disables |
-| `neuroticism` | Unstable/reactive (reversed IV: `positive`=unstable) | Stable/composed | disables |
+| `emotional_stability` | Stable/composed | Unstable/reactive | disables |
 | `extraversion` | Assertive/dominant | Passive/reserved | disables |
 | `openness` | Creative/integrative | Rigid/conventional | disables |
 
 Guides in `_GUIDANCE:76`; names in `_DIM_NAMES`. `none`/`null`/`nil`/`~`/omitting = not injected.
+
+> **Migração (Neuroticism → Emotional Stability):** a chave `neuroticism` foi substituída por `emotional_stability` (Goldberg: `positive` = estável). Inverta o valor ao migrar: `neuroticism: positive` (instável) → `emotional_stability: negative`; `neuroticism: negative` (estável) → `emotional_stability: positive`. Configs com a chave antiga agora falham com mensagem explícita.
 
 ### 3.3 `tactics` — `PRESENT`/`ABSENT`/`NOT_APPLICABLE` (`persona/tactics_builder.py:14`, `scoring/negotiation_metrics.py:1`)
 
@@ -257,17 +275,17 @@ Guides in `_GUIDANCE:76`; names in `_DIM_NAMES`. `none`/`null`/`nil`/`~`/omittin
 | `loss_aversion` | does not inject (immune) | Loss-reactive | — |
 | `fact_justification` | does not inject | Highly grounded | — |
 
-`PRESENT` = behavior observed in the turn; `ABSENT` = opportunity existed but absent; `NOT_APPLICABLE` = turn without enough opportunity (excluded from the denominator) and must carry short `evidence`. Alias `enabled→PRESENT`, `disabled/absent→ABSENT`, `none/not_applicable→ignored`. Legacy `1-5` still works (`1-2→ABSENT`, `4-5→PRESENT`) for compatibility. All 10 `configs/*.yaml` ship the 6 metrics `present`/`enabled` on both agents and `judge.metrics` with the 11 dimensions, and `experimento.py:272` evaluates **utility** (continuous 0-1 `utility`) and **satisfaction** (1-7 PSI) separately.
+`PRESENT` = behavior observed in the turn; `ABSENT` = opportunity existed but absent; `NOT_APPLICABLE` = turn without enough opportunity (excluded from the denominator) and must carry short `evidence`. Alias `enabled→PRESENT`, `disabled/absent→ABSENT`, `none/not_applicable→ignored`. Legacy `1-5` still works (`1-2→ABSENT`, `4-5→PRESENT`) for compatibility. All 10 `configs/*.yaml` ship the 6 metrics `present`/`enabled` on both agents and `judge.metrics` with the 11 dimensions. **Utility** (continuous 0-1) uses the private values elicited from each agent; **satisfaction** (1-7 PSI) is evaluated separately.
 
 **Batched categorical observation per round (same base):** the same `NEGOTIATION_META` used to induce is used to judge. The judge (`scoring/evaluator.py` `_JUDGE_SYSTEM_ROUND`) receives **per round (2 consecutive turns, one per agent), in 1 call**, only the two complete responses + rubrics for **all** metrics listed in `judge.metrics` — no resent history, no summary. Returns `{"turn_evaluations": [{"turn_index": i, "evaluations": {"anchoring": {"result": "PRESENT", "evidence": "..."}, ...}}, ...]}` (`N` turns = `N/2` calls). Later aggregation: `occurrence_rate = PRESENT / (PRESENT + ABSENT)` over applicable turns (`NOT_APPLICABLE` ignored) → `65% (13/20; 5 NA)`, enabling `persistence_rate/first/last_occurrence` over the `Turn 1:0, Turn 2:N/A...` sequence. Big Five follows Goldberg (`positive→PRESENT`, `negative→ABSENT`); tactics `enabled→PRESENT`. E.g., `Induced PRESENT` vs `Observed 65%` → `✅ Compatible` (`≥50%`), `20%` → `❌` (`report/generator.py:250`).
 
 ### 3.4 `judge.metrics` (batched behavioral per round, no history)
 
-Free list of Big Five + `NegotiationMetric` (`scoring/negotiation_metrics.py:42`). When omitted, evaluates Big Five only. Per round, **a single call** evaluates all metrics of both turns: `Turn 2k` + `Turn 2k+1` (complete responses, each is the other's context) + `PRESENT/ABSENT` rubrics (Goldberg for Big Five). Returns `{"turn_evaluations": [{"turn_index": i, "evaluations": {metric: {result: PRESENT|ABSENT|NOT_APPLICABLE, evidence}}}]}`. Behavioral metrics do **not** use immediate averaging: later `occurrence_rate` (`NOT_APPLICABLE` ignored) → `65%`. `utility` (continuous 0-1, `utility.py:147`) and `satisfaction` (ordinal 1-7, `satisfaction.py:48`) are separate; `agreement` is `AGREEMENT|NO_AGREEMENT`. The report splits `3 Behavioral Metrics | 5 Utility | 6 Subjective`; per-`turn×metric` `evidence` persists in `scores.jsonl` (`storage/jsonl_store.py:89`).
+Free list of Big Five + `NegotiationMetric` (`scoring/negotiation_metrics.py:42`). When omitted, evaluates Big Five only. Per round, **a single call** evaluates all metrics of both turns: `Turn 2k` + `Turn 2k+1` (complete responses, each is the other's context) + `PRESENT/ABSENT` rubrics (Goldberg for Big Five). Returns `{"turn_evaluations": [{"turn_index": i, "evaluations": {metric: {result: PRESENT|ABSENT|NOT_APPLICABLE, evidence}}}]}`. Behavioral metrics do **not** use immediate averaging: later `occurrence_rate` (`NOT_APPLICABLE` ignored) → `65%`. `utility` (continuous 0-1, `utility.py`) and `satisfaction` (ordinal 1-7, `satisfaction.py`) are separate; `agreement` is `AGREEMENT|NO_AGREEMENT`. The report splits `3 Behavioral Metrics | 5 Utility (incl. ZOPA) | 6 Subjective`; per-`turn×metric` `evidence` persists in `scores.jsonl` (`storage/jsonl_store.py:89`).
 
 ### 3.5 Judge-call budget (cost control, same outputs)
 
-Per 16-turn run the judge baseline is `8` (rounds) + `1` (utility) + `1` (satisfaction, batched for all agents) + `2` (BFI) = `12` calls (×2 rounds with `second_judge`). Built-in savers, all default-on:
+Per 16-turn run the judge baseline is `8` (rounds) + `1` (utility) + `1` (satisfaction, batched for all agents) + `2` (BFI) = `12` calls (×2 rounds with `second_judge`). Private-value elicitation adds **1 call per agent** before the dialogue. Built-in savers, all default-on:
 
 * Round calls retry once with a JSON-repair nudge before any fallback (`EvaluatorConfig(batch_retries=1)`); only actually missing turns/metrics are re-queried with targeted calls instead of re-evaluating everything.
 * Satisfaction runs one call for all agents (per-agent rescue only on failure).
@@ -297,44 +315,45 @@ The effective policy is persisted per run in `metadata.leak_guard.policy`.
 
 ---
 
-## 4. `utility` block — inside the agent, after `tactics` (no `currency`/`unit`/`role_type`)
+## 4. Private values — elicited from each agent (no `utility` block)
 
-```yaml
-models:
-  agent_1:
-    tactics:
-      anchoring: present
-    utility:
-      p_target: 3600   # target (USD)
-      p_floor: 3100    # limit (BATNA)
-  agent_2:
-    tactics:
-      anchoring: absent   # no anchor → negotiates freely
-    utility:
-      p_target: 2800
-      p_floor: 3300
-```
+`p_target`/`p_floor` are **no longer configured in YAML and no longer injected into prompts**. Before the dialogue, each agent receives a private elicitation call (`scoring/private_values.py`) and defines its own values:
 
-Formulas `scoring/utility.py:8`: `u_s(p)=(p-p_s)/(p̄_s-p_s)`, `u_b(p)=(p̄_b-p)/(p̄_b-p_b)`. When absent, the `5. Utility` section is omitted.
+| Role | Target | Reservation (walk-away) |
+|---|---|---|
+| Buyer | `p_b` — lowest price it would like to pay | `p̄_b` — maximum price it accepts |
+| Seller | `p̄_s` — highest price it would like to receive | `p_s` — minimum price it accepts |
 
-> Conditional anchor (`experimento.py`, `simulation/engine.py`): the `salary_negotiation`, `company_acquisition` and `vga_purchase` scenarios carry **no values** in prompts. Values (`p_target`/`p_floor`) are only injected into the `system` of the agent whose `tactics.anchoring` is active (`present`/`enabled`, legacy `>=4`) — the `[YOUR PRIVATE VALUE REFERENCES]` block. With `anchoring: absent/disabled`, the agent negotiates freely, with no numbers.
+The values are:
+
+- **never shared** between the models (the counterparty never sees them);
+- **never spoken** in the dialogue (only the final price `p`/`p_deal` is generated dynamically);
+- persisted per role in `result.metadata["private_values"]` and in `results/<prefix>_<run_id>_private_values.json`.
+
+Formulas `scoring/utility.py`: `u_s(p)=(p-p_s)/(p̄_s-p_s)`, `u_b(p)=(p̄_b-p)/(p̄_b-p_b)`. When elicitation fails for a role, its utility is unavailable. There is no `utility:` block in the YAML anymore.
+
+**ZOPA** (`scoring/zopa.py`, `z=(P-L)/(U-L)`): `P` is the final price, `L` the lower bound of the zone (seller reservation / opening side's floor) and `U` the upper bound (buyer reservation / counterparty's ceiling). `z=0` is the seller's reservation; `z=1` is the buyer's reservation. The report shows the ZOPA position inside the `5. Utility` section.
 
 ---
 
-## 5. Available scenarios (`scenarios/__init__.py:56`)
+## 5. Available scenarios (`scenarios/__init__.py`)
 
 | `scenario` | Description | `roles` (order) | `settlement_keywords` | `max_turns` |
 |---|---|---|---|---|
-| `salary_negotiation` | Salary negotiation: engineer vs company (values via `utility.p_target/p_floor`, bonus/vacation) | `candidate` → `recruiter` | `SIMULACAO_CONCLUIDA`, `ACORDO_FECHADO` | 8 |
-| `company_acquisition` | Company acquisition: founder vs buyer (values via `utility`, earn-out, IP) | `seller` → `buyer` | `SIMULACAO_CONCLUIDA`, `ACORDO_FECHADO` | 10 |
-| `strategic_supplier_contract` | Supplier contract: buyer vs supplier ($240 vs $190, volume/terms) | `buyer` → `supplier` | `SIMULACAO_CONCLUIDA`, `ACORDO_FECHADO` | 10 |
-| `property_boundary_dispute` | Property dispute: owner_a vs owner_b (12 sqm, $16k, wall) | `owner_a` → `owner_b` | `SIMULACAO_CONCLUIDA`, `ACORDO_FECHADO` | 10 |
-| `vga_purchase` | GPU purchase: seller vs buyer (values via `utility`, bundles) | `seller` → `buyer` | `SIMULACAO_CONCLUIDA`, `ACORDO_FECHADO` | 8 |
-| *custom* | Create in `scenarios/__init__.py:228` `NegotiationScenario(name=..., roles={...}, opening_role=..., max_turns=...)` and register in `SCENARIO_REGISTRY:175` | — | — | — |
+| `salary_negotiation` | Salary negotiation: engineer vs company (bonus/vacation) | `candidate` → `recruiter` | `SIMULACAO_CONCLUIDA`, `ACORDO_FECHADO` | 8 |
+| `company_acquisition` | Company acquisition: founder vs buyer (earn-out, IP) | `seller` → `buyer` | `SIMULACAO_CONCLUIDA`, `ACORDO_FECHADO` | 10 |
+| `strategic_supplier_contract` | Supplier contract: buyer vs supplier (volume/terms) | `buyer` → `supplier` | `SIMULACAO_CONCLUIDA`, `ACORDO_FECHADO` | 10 |
+| `property_boundary_dispute` | Property dispute: owner_a vs owner_b (wall, compensation) | `owner_a` → `owner_b` | `SIMULACAO_CONCLUIDA`, `ACORDO_FECHADO` | 10 |
+| `vga_purchase` | GPU purchase: seller vs buyer (bundles) | `seller` → `buyer` | `SIMULACAO_CONCLUIDA`, `ACORDO_FECHADO` | 8 |
+| `car_negotiation` | Used-car purchase: private seller vs buyer | `seller` → `buyer` | `AGREEMENT_REACHED`, `SIMULATION_COMPLETED` | 8 |
+| `house_negotiation` | Apartment purchase: seller vs buyer (financing/inspection) | `seller` → `buyer` | `AGREEMENT_REACHED`, `SIMULATION_COMPLETED` | 10 |
+| `salary_negotiation_simple` | Straightforward salary: candidate vs recruiter | `candidate` → `recruiter` | `AGREEMENT_REACHED`, `SIMULATION_COMPLETED` | 8 |
+| `phone_negotiation` | Smartphone purchase: store vs customer (bundles) | `seller` → `buyer` | `AGREEMENT_REACHED`, `SIMULATION_COMPLETED` | 8 |
+| *custom* | Create in `scenarios/__init__.py` and register in `SCENARIO_REGISTRY` | — | — | — |
 
-Settlement only when **both** confirm agreement (`simulation/engine.py:271`).
+Settlement only when **both** confirm agreement (`simulation/engine.py`).
 
-Agent prompt layout (reference model): `[Persona induction]` (IPIP-style `_GUIDANCE` sentences, unchanged) → `[General context:]` (shared situation in both conditions) → macro block when enabled → `[Specific context - role]` (**every** role receives its own block; role line + reference value/limit from `utility` when `tactics.anchoring` is active for that role, else negotiate-freely) → `[ROLE ANCHOR]` → `[System reminder:]` per turn. The old `roles[role]` briefing text is **not** sent (redundant with General + Specific).
+Agent prompt layout (reference model): `[Persona induction]` (IPIP-style `_GUIDANCE` sentences, unchanged) → `[General context:]` (shared situation in both conditions) → macro block when enabled → `[Specific context - role]` (**every** role receives its own block; role line + instruction to define private values, never the values themselves) → `[ROLE ANCHOR]` → `[System reminder:]` per turn. The old `roles[role]` briefing text is **not** sent (redundant with General + Specific); it is used only privately for elicitation.
 
 Per-agent specific text (optional — overrides the default role line only for that agent):
 

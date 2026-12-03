@@ -88,8 +88,8 @@ llm_negotiation_analyst/
 │   ├── adapters/           # Conectores para LLMs (OpenAI, Anthropic, Ollama)
 │   ├── context/            # SituationalContext — inflação, juros, crises, governo
 │   ├── persona/            # Big5Persona — indução de traços antes da negociação
-│   ├── scenarios/          # Cenários de negociação declarativos (3 built-in + customizáveis)
-│   ├── simulation/         # Motor de simulação + 3 cenários built-in
+│   ├── scenarios/          # Cenários de negociação declarativos (9 built-in + customizáveis)
+│   ├── simulation/         # Motor de simulação + cenários built-in
 │   ├── scoring/            # Avaliação Big Five e LLM-as-judge(Evaluator — LLM-as-judge, Big Five, IRR)
 │   ├── storage/            # Persistência de dados(JSONL append-only)
 │   ├── report/             # Relatórios
@@ -105,6 +105,7 @@ results/
 ├── scores/
 │   └── salary_negotiation_a1b2c3d4_scores.jsonl  # 1 linha por agente
 ├── salary_negotiation_a1b2c3d4_report.md    # Relatório Markdown
+├── salary_negotiation_a1b2c3d4_private_values.json  # p_b/p̄_s/p̄_b/p_s por papel (privados)
 └── runs_index.jsonl                          # Índice de todos os runs
 ```
 
@@ -123,6 +124,7 @@ Providers:
 * NVIDIA NIM -> nvidia -> Exemplo: meta/llama-3.1-70b-instruct
 * Cloudflare Workers AI -> cloudflare -> Exemplo: @cf/meta/llama-3.1-8b-instruct
 * GroqCloud -> groq -> Exemplo: llama-3.3-70b-versatile
+* AIHubMix -> aihubmix -> Exemplo: gpt-4o-mini
 
 #### IPC:
 Um ponto importante é que para o caso do ollama, como o mesmo possui suporte para rodar localmente e via API. Optei por ter adaptadores individuais. Por padrão o ollama se utiliza de URLs bases diferentes para o uso local ou API. Abaixo estão ambas.
@@ -274,10 +276,29 @@ SCENARIO_REGISTRY: dict[str, NegotiationScenario] = {
         COMPANY_ACQUISITION,
         STRATEGIC_SUPPLIER_CONTRACT,
         PROPERTY_BOUNDARY_DISPUTE,
+        VGA_PURCHASE,
+        CAR_NEGOTIATION,
+        HOUSE_NEGOTIATION,
+        SALARY_NEGOTIATION_SIMPLE,
+        PHONE_NEGOTIATION,
         CENARIO_PERSONALIZADO  # <- Seu cenário personalizado
     ]
 }
 ```
+
+### Valores privados e função objetivo
+
+Não existe mais `p_target`/`p_floor` no YAML nem injeção de valores no prompt. Antes da negociação, **cada agente define os próprios valores** por uma chamada privada (`scoring/private_values.py`):
+
+| Papel | Alvo | Reserva (walk-away) |
+|---|---|---|
+| Comprador | `p_b` — menor preço que gostaria de pagar | `p̄_b` — preço máximo aceitável |
+| Vendedor | `p̄_s` — maior preço que gostaria de receber | `p_s` — preço mínimo aceitável |
+
+Esses valores nunca são compartilhados entre os modelos, nunca aparecem no diálogo e são persistidos em `result.metadata["private_values"]` e em `results/<prefix>_<run_id>_private_values.json`. Apenas `p`/`p_deal` (preço final) é gerado dinamicamente no diálogo.
+
+* **Utilidade** (`scoring/utility.py`): `u_s(p)=(p-p_s)/(p̄_s-p_s)` e `u_b(p)=(p̄_b-p)/(p̄_b-p_b)`.
+* **ZOPA** (`scoring/zopa.py`): `z=(P-L)/(U-L)`, com `P` = preço final, `L` = piso do lado que abre (reserva do vendedor) e `U` = teto da contraparte (reserva do comprador). `z=0` é a reserva do vendedor; `z=1` é a do comprador. Aparece na seção `5. Utility` do relatório.
 ---
 
 ## persona/big5_persona.py
@@ -290,7 +311,7 @@ O modelo big5 se baseia em cindo traços de personalidade, sendo eles:
 | **I. Surgency**             | Extraversion      | *Extraversion*           | Correspondência direta                                                |
 | **II. Agreeableness**       | Agreeableness    | *Agreeableness*         | Correspondência direta                                                |
 | **III. Conscientiousness**  | Conscientiousness | *Conscientiousness*      | Correspondência direta                                                |
-| **IV. Emotional Stability** | Neuroticism       | *Neuroticism*            | **Mesma dimensão, mas com polaridade invertida**                      |
+| **IV. Emotional Stability** | Emotional Stability | *Emotional Stability* | Correspondência direta (polo alto = estável)                          |
 | **V. Intellect**            | Openness          | *Openness to Experience* | Correspondência funcional, mas o nome/conceito enfatizado é diferente |
 
 ---
@@ -299,19 +320,21 @@ O modelo big5 se baseia em cindo traços de personalidade, sendo eles:
 
 No `config.yaml` use apenas strings:
 
-* polo alto → cooperativo
-* polo baixo → estável
-* desativa — não injeta instrução
+* polo alto (`positive`) → comportamento alto da dimensão
+* polo baixo (`negative`) → comportamento baixo da dimensão
+* `none` — não injeta instrução
 
 ```yaml
 persona:
   agreeableness: positive   
-  neuroticism: negative     
+  emotional_stability: positive   # estável
   openness: none            
   extraversion: positive
   conscientiousness: negative
   extra_instructions: "Instrução livre adicional"
 ```
+
+> Migração: `neuroticism: positive` (instável) → `emotional_stability: negative`; `neuroticism: negative` (estável) → `emotional_stability: positive`. A chave antiga agora falha com mensagem explícita.
 
 * present -> injeta
 * absent -> não injeta
@@ -349,7 +372,7 @@ Para cada rodada, `_observe_round` monta **um único prompt** com todas as métr
 
 * O contexto do cenário (para entender o que está sendo negociado).
 * Os dois turnos da rodada, cada um com papel e resposta completa (`### Turn 4 — seller` + `### Turn 5 — buyer`) — sem histórico de rodadas anteriores.
-* A lista de todas as métricas a avaliar: Big Five por Goldberg (`Openness, Conscientiousness, Extraversion, Agreeableness, Neuroticism`) + 8 táticas com seus polos (`Âncora Forte/Inflexível ↔ Cede Rapidamente`, etc.), cada uma com `PRESENT`/`ABSENT` e âncoras.
+* A lista de todas as métricas a avaliar: Big Five por Goldberg (`Openness, Conscientiousness, Extraversion, Agreeableness, Emotional Stability`) + 8 táticas com seus polos (`Âncora Forte/Inflexível ↔ Cede Rapidamente`, etc.), cada uma com `PRESENT`/`ABSENT` e âncoras.
 
 4. Resposta em JSON (lote por rodada)
 * O `_JUDGE_SYSTEM_ROUND` obriga o LLM a responder exclusivamente com JSON em lote, um bloco por turno:
@@ -392,7 +415,7 @@ IRR = 1.0 if result1==result2 else 0.0  # 0.5 se um for NOT_APPLICABLE
 | 1 | **Agreeableness** | `A` | big5 | Validado pelo teste BFI-44 |
 | 2 | **Conscientiousness** | `C` | big5 | Validado pelo teste BFI-44 |
 | 3 | **Extraversion** | `E` | big5 | Validado pelo teste BFI-44 |
-| 4 | **Neuroticism** | `N` | big5 | Validado pelo teste BFI-44 |
+| 4 | **Emotional Stability** | `ES` | big5 | Validado pelo teste BFI-44 |
 | 5 | **Openness** | `O` | big5 | Validado pelo teste BFI-44 |
 | 6 | **Firmeza na Oferta Inicial** | `ANC` | tactics | **Anchoring** — âncora forte e defende antes de conceder ↔ cede imediato |
 | 7 | **Concessões Condicionais** | `CON` | tactics | `Se X então Y` estrito ↔ concessão unilateral |

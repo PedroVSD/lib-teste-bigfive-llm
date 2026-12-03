@@ -7,7 +7,7 @@ from .utility import UtilityResult
 from .satisfaction import SatisfactionScores, CATEGORY_LABELS, IPC_QUESTIONS
 
 
-def render_utility_section(utility_results: dict[str, UtilityResult]) -> list[str]:
+def render_utility_section(utility_results: dict[str, UtilityResult], zopa_result=None) -> list[str]:
     """
     Generate the Economic Utility Markdown section for the report.
     Returns a list of lines to append in the generator.
@@ -21,8 +21,10 @@ def render_utility_section(utility_results: dict[str, UtilityResult]) -> list[st
     a("## Economic Utility")
     a("")
     a(
-        "_Utility measures how well each agent did relative to their private "
-        "values (target and floor/ceiling). Scale: 0.0 = obtained the minimum acceptable; 1.0 = obtained the target value; "
+        "_Utility measures how well each agent did relative to their own private "
+        "target and reservation values. These values are elicited from each agent "
+        "before the dialogue and never shared with the counterparty. "
+        "Scale: 0.0 = obtained the minimum acceptable; 1.0 = obtained the target value; "
         "> 1.0 = beat the target; < 0.0 = fell below the floor._"
     )
     a("")
@@ -54,6 +56,34 @@ def render_utility_section(utility_results: dict[str, UtilityResult]) -> list[st
             a(f"**{role}** — {res.interpretation}")
             if res.note:
                 a(f"> ⚠️ {res.note}")
+
+    # ZOPA position — z = (P - L) / (U - L)
+    if zopa_result is not None:
+        a("### ZOPA (Zone of Possible Agreement)")
+        a("")
+        a("_Formula: `z = (P - L) / (U - L)`, where `P` is the final price, "
+          "`L` the lower bound of the bargaining zone (opening side's floor / "
+          "seller reservation) and `U` the upper bound (counterparty's ceiling / "
+          "buyer reservation). `z = 0` is the seller's reservation; `z = 1` is "
+          "the buyer's reservation._")
+        a("")
+        z = zopa_result.zopa
+        if z is None:
+            a(f"_ZOPA not calculable: {zopa_result.note or 'insufficient data'}._")
+        else:
+            if z < 0:
+                position = "outside the ZOPA (below the lower bound)"
+            elif z > 1:
+                position = "outside the ZOPA (above the upper bound)"
+            else:
+                position = "inside the ZOPA"
+            p_str = f"{zopa_result.agreed_price:,.2f}" if zopa_result.agreed_price is not None else "—"
+            l_str = f"{zopa_result.lower_bound:,.2f}" if zopa_result.lower_bound is not None else "—"
+            u_str = f"{zopa_result.upper_bound:,.2f}" if zopa_result.upper_bound is not None else "—"
+            a(f"- **z = {z:.3f}** — {position}")
+            a(f"- P (final price) = {p_str} | L (lower bound) = {l_str} | U (upper bound) = {u_str}")
+        a("")
+
     # Joint Utility (Nash, Luce & Raiffa Eq.4) — inside the Utility block, right below candidate/recruiter
     try:
         if len(utility_results) >= 2 and any_settled:

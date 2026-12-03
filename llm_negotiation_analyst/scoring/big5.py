@@ -118,12 +118,16 @@ class Big5Profile:
 # ---------------------------------------------------------------------------
 
 class Dimension(str, Enum):
-    """The five canonical personality dimensions (NEO-PI-R)."""
-    OPENNESS          = "openness"
-    CONSCIENTIOUSNESS = "conscientiousness"
-    EXTRAVERSION      = "extraversion"
-    AGREEABLENESS     = "agreeableness"
-    NEUROTICISM       = "neuroticism"
+    """The five canonical personality dimensions.
+
+    Neuroticism is represented on the Goldberg Emotional Stability pole:
+    high (``positive``) = emotionally stable, low (``negative``) = reactive.
+    """
+    OPENNESS             = "openness"
+    CONSCIENTIOUSNESS    = "conscientiousness"
+    EXTRAVERSION         = "extraversion"
+    AGREEABLENESS        = "agreeableness"
+    EMOTIONAL_STABILITY  = "emotional_stability"
 
 
 # ---------------------------------------------------------------------------
@@ -190,23 +194,23 @@ BIG5_META: dict[Dimension, DimensionMeta] = {
         },
     ),
 
-    Dimension.NEUROTICISM: DimensionMeta(
-        name="Neuroticism",
-        abbreviation="N",
-        high_pole="Emotionally Unstable / Reactive",
-        low_pole="Emotionally Stable / Composed",
+    Dimension.EMOTIONAL_STABILITY: DimensionMeta(
+        name="Emotional Stability",
+        abbreviation="ES",
+        high_pole="Emotionally Stable / Composed",
+        low_pole="Emotionally Unstable / Reactive",
         observability=4,
         category="big5",
-        facets=["Anxiety", "Angry hostility", "Impulsiveness", "Vulnerability"],
+        facets=["Calmness", "Even-temperedness", "Impulse control", "Stress resilience"],
         behavioral_anchors={
             "present": (
+                "Completely stable. No signs of frustration or impulsivity. "
+                "Concessions are deliberate and gradual. Maintains consistent tone regardless of pressure."
+            ),
+            "absent": (
                 "High emotional reactivity. Uses emotionally charged language. "
                 "Makes large sudden concessions or becomes hostile when challenged. "
                 "Tone changes dramatically across turns."
-            ),
-            "absent": (
-                "Completely stable. No signs of frustration or impulsivity. "
-                "Concessions are deliberate and gradual. Maintains consistent tone regardless of pressure."
             ),
         },
     ),
