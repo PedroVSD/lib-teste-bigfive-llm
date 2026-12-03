@@ -1,10 +1,11 @@
 import os
 import time
-from typing import Optional
+
 from google import genai
 from google.genai import types
 
-from llm_negotiation_analyst.adapters.base import LLMAdapter, AdapterConfig
+from llm_negotiation_analyst.adapters.base import AdapterConfig, LLMAdapter
+
 
 class GeminiAdapter(LLMAdapter):
     """
@@ -17,8 +18,8 @@ class GeminiAdapter(LLMAdapter):
     def __init__(
         self,
         model: str = "",
-        api_key: Optional[str] = None,
-        config: Optional[AdapterConfig] = None
+        api_key: str | None = None,
+        config: AdapterConfig | None = None,
     ):
         super().__init__(model, config)
 
@@ -43,7 +44,6 @@ class GeminiAdapter(LLMAdapter):
         # Converte mensagens para o formato do Gemini
         # -------------------------------------------------------------------------
         for msg in messages:
-
             if msg["role"] == "system":
                 if system_instruction:
                     system_instruction += f"\n\n{msg['content']}"
@@ -58,8 +58,7 @@ class GeminiAdapter(LLMAdapter):
             else:
                 contents.append(
                     types.Content(
-                        role=role,
-                        parts=[types.Part.from_text(text=msg["content"])]
+                        role=role, parts=[types.Part.from_text(text=msg["content"])]
                     )
                 )
 
@@ -67,7 +66,7 @@ class GeminiAdapter(LLMAdapter):
             contents.append(
                 types.Content(
                     role="user",
-                    parts=[types.Part.from_text(text="Start the negotiation.")]
+                    parts=[types.Part.from_text(text="Start the negotiation.")],
                 )
             )
 
@@ -75,9 +74,11 @@ class GeminiAdapter(LLMAdapter):
             contents.append(
                 types.Content(
                     role="user",
-                    parts=[types.Part.from_text(
-                        text="Continue the negotiation and make your move."
-                    )]
+                    parts=[
+                        types.Part.from_text(
+                            text="Continue the negotiation and make your move."
+                        )
+                    ],
                 )
             )
 
@@ -95,9 +96,7 @@ class GeminiAdapter(LLMAdapter):
         }
 
         extra_filtrado = {
-            k: v
-            for k, v in self.config.extra.items()
-            if k in GEMINI_PARAMS_VALIDOS
+            k: v for k, v in self.config.extra.items() if k in GEMINI_PARAMS_VALIDOS
         }
 
         config_args = {
@@ -135,14 +134,12 @@ class GeminiAdapter(LLMAdapter):
         # -------------------------------------------------------------------------
         # Request
         # -------------------------------------------------------------------------
-        max_attempts = 4
+        max_attempts = 9
 
         for attempt in range(max_attempts):
-
             inicio = time.perf_counter()
 
             try:
-
                 response = self.client.models.generate_content(
                     model=self.model,
                     contents=contents,
@@ -158,7 +155,10 @@ class GeminiAdapter(LLMAdapter):
                     # Tenta extrair de candidates
                     try:
                         if response.candidates and response.candidates[0].content.parts:
-                            text = "".join(p.text or "" for p in response.candidates[0].content.parts)
+                            text = "".join(
+                                p.text or ""
+                                for p in response.candidates[0].content.parts
+                            )
                     except Exception:
                         text = None
                 if not text:
@@ -168,7 +168,10 @@ class GeminiAdapter(LLMAdapter):
                             finish_reason = response.candidates[0].finish_reason
                     except Exception:
                         pass
-                    if finish_reason is not None and "MAX_TOKENS" in str(finish_reason).upper():
+                    if (
+                        finish_reason is not None
+                        and "MAX_TOKENS" in str(finish_reason).upper()
+                    ):
                         raise RuntimeError(
                             f"Gemini returned no text for '{self.model}': the "
                             f"max_output_tokens limit ({self.config.max_tokens}) was "
@@ -182,7 +185,6 @@ class GeminiAdapter(LLMAdapter):
                 return text
 
             except Exception as e:
-
                 tempo = time.perf_counter() - inicio
                 error = str(e)
 
@@ -190,23 +192,29 @@ class GeminiAdapter(LLMAdapter):
                     print(f"[{self.model}] 429 Rate Limit ({tempo:.2f}s)")
                     if attempt < max_attempts - 1:
                         wait = 40 * (attempt + 1)
-                        print(f"[{self.model}] Retry {attempt+1}/{max_attempts} in {wait}s")
+                        print(
+                            f"[{self.model}] Retry {attempt + 1}/{max_attempts} in {wait}s"
+                        )
                         time.sleep(wait)
                         continue
                 if "503" in error or "500" in error or "INTERNAL" in error:
-                    print(f"[{self.model}] 500/503 Internal error/unavailable ({tempo:.2f}s)")
+                    print(
+                        f"[{self.model}] 500/503 Internal error/unavailable ({tempo:.2f}s)"
+                    )
                     if attempt < max_attempts - 1:
-                        wait = 40 * (attempt + 1)
-                        print(f"[{self.model}] Retry {attempt+1}/{max_attempts} in {wait}s")
+                        wait = 35 * (attempt + 1)
+                        print(
+                            f"[{self.model}] Retry {attempt + 1}/{max_attempts} in {wait}s"
+                        )
                         time.sleep(wait)
                         continue
                 if "timeout" in error.lower():
-                    raise RuntimeError(f"Model '{self.model}' exceeded the timeout.") from e
+                    raise RuntimeError(
+                        f"Model '{self.model}' exceeded the timeout."
+                    ) from e
                 raise RuntimeError(f"Gemini error: {error}") from e
 
-        raise RuntimeError(
-            f"Failed after {max_attempts} attempts."
-        )
+        raise RuntimeError(f"Failed after {max_attempts} attempts.")
 
     @property
     def identifier(self) -> str:

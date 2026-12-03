@@ -1,6 +1,7 @@
 experiment:
   name: experimento_VGA_nomacro agreeableness O - O
   scenario: vga_purchase
+  #CAR_NEGOTIATION HOUSE_NEGOTIATION SALARY_NEGOTIATION_SIMPLE PHONE_NEGOTIATION
   max_turns: 10
   use_system_reminder: true
 context:
@@ -19,7 +20,7 @@ models:
       #openness: positive
       #conscientiousness: positive
     tactics:
-      anchoring: disable
+      anchoring: enable
       loss_aversion: enabled
       conditional_concession: enabled
       value_creation: enabled
@@ -60,8 +61,8 @@ models:
     #- clarity
     #- fact_justification
   second_judge:
-    provider: ollama
-    name: gpt-oss:120b-cloud
+    provider: nvidia
+    name: mistralai/mistral-large-4-1t-a52b
     temperature: 0.0
     metrics:
     - agreeableness
@@ -75,8 +76,8 @@ models:
     - value_creation
     #- clarity
     #- fact_justification
-#"@cf/openai/gpt-oss-120b"
-# @cf/google/gemma-4-26b-a4b-it
+#ollama
+#gpt-oss:120b-cloud
 # Guard policy (optional). Each leak category accepts:
 #   block (default) = reject the turn, retry, abort after max_attempts
 #   warn            = record the event but forward the utterance
@@ -93,6 +94,6 @@ guard:
 bfi:
   enabled: true
   missing: raise
-  timeout: 200
-  batch_size: 4     # itens por requisição (padrão 44 = 1 requisição)
+  timeout: 1800
+  batch_size: 11     # itens por requisição (padrão 44 = 1 requisição)
   max_attempts: 5

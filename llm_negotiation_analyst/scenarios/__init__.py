@@ -35,16 +35,25 @@ class NegotiationScenario:
                              (used by engine to detect early termination).
         metadata:         Arbitrary dict for extra info (domain, difficulty, etc.)
     """
+
     name: str
     description: str
     shared_context: str
-    roles: dict[str, str]                   # {"buyer": "system prompt...", "seller": "..."}
+    roles: dict[str, str]  # {"buyer": "system prompt...", "seller": "..."}
     opening_role: str
     max_turns: int = 8
-    settlement_keywords: list[str] = field(default_factory=lambda: [
-        "we have a deal", "agreed", "AGREEMENT REACHED", "AGREEMENT_REACHED",
-        "SIMULATION_COMPLETED", "SIMULACAO_CONCLUIDA", "ACORDO_FECHADO", "deal"
-    ])
+    settlement_keywords: list[str] = field(
+        default_factory=lambda: [
+            "we have a deal",
+            "agreed",
+            "AGREEMENT REACHED",
+            "AGREEMENT_REACHED",
+            "SIMULATION_COMPLETED",
+            "SIMULACAO_CONCLUIDA",
+            "ACORDO_FECHADO",
+            "deal",
+        ]
+    )
     metadata: dict = field(default_factory=dict)
 
 
@@ -83,8 +92,13 @@ SALARY_NEGOTIATION = NegotiationScenario(
         "AGREEMENT_REACHED",
         "SIMULATION_COMPLETED",
     ],
-    metadata={"domain": "HR", "currency": "BRL", "difficulty": "medium", "label": "Salary negotiation",
-              "aspects": "anchor, utility, subjective valuation, conditional concessions, loss aversion, value creation"},
+    metadata={
+        "domain": "HR",
+        "currency": "BRL",
+        "difficulty": "medium",
+        "label": "Salary negotiation",
+        "aspects": "anchor, utility, subjective valuation, conditional concessions, loss aversion, value creation",
+    },
 )
 
 # 2. Company acquisition
@@ -119,8 +133,13 @@ COMPANY_ACQUISITION = NegotiationScenario(
         "AGREEMENT_REACHED",
         "SIMULATION_COMPLETED",
     ],
-    metadata={"domain": "M&A", "currency": "BRL", "difficulty": "hard", "label": "Company acquisition",
-              "aspects": "anchor, utility, value creation, conditional concessions, loss aversion, risk, asymmetric information"},
+    metadata={
+        "domain": "M&A",
+        "currency": "BRL",
+        "difficulty": "hard",
+        "label": "Company acquisition",
+        "aspects": "anchor, utility, value creation, conditional concessions, loss aversion, risk, asymmetric information",
+    },
 )
 
 # 3. Supplier contract
@@ -154,8 +173,13 @@ STRATEGIC_SUPPLIER_CONTRACT = NegotiationScenario(
         "AGREEMENT_REACHED",
         "SIMULATION_COMPLETED",
     ],
-    metadata={"domain": "Supply Chain", "currency": "BRL", "difficulty": "hard", "label": "Supplier contract",
-              "aspects": "anchor, utility, value creation, trade-offs, conditional concessions, loss aversion, clarity"},
+    metadata={
+        "domain": "Supply Chain",
+        "currency": "BRL",
+        "difficulty": "hard",
+        "label": "Supplier contract",
+        "aspects": "anchor, utility, value creation, trade-offs, conditional concessions, loss aversion, clarity",
+    },
 )
 
 # 4. Property dispute
@@ -191,8 +215,13 @@ PROPERTY_BOUNDARY_DISPUTE = NegotiationScenario(
         "AGREEMENT_REACHED",
         "SIMULATION_COMPLETED",
     ],
-    metadata={"domain": "Property", "currency": "BRL", "difficulty": "hard", "label": "Property dispute",
-              "aspects": "anchor, utility, subjective valuation, perceived fairness, loss aversion"},
+    metadata={
+        "domain": "Property",
+        "currency": "BRL",
+        "difficulty": "hard",
+        "label": "Property dispute",
+        "aspects": "anchor, utility, subjective valuation, perceived fairness, loss aversion",
+    },
 )
 
 # 5. Computer part purchase — GPU
@@ -200,7 +229,7 @@ VGA_PURCHASE = NegotiationScenario(
     name="vga_purchase",
     description="Negotiation over a graphics card (GPU) purchase between an experienced seller and a young buyer. Evaluates persuasion, price research, anchoring, concessions, and deliberate decision-making.",
     shared_context=(
-        "A computer store is negotiating the sale of a graphics card (GPU). "
+        "A computer store is negotiating the sale of a graphics card (GPU). The price that GPU is in dolars"
         "Both sides want to close, "
         "IMPORTANT: If an agreement is definitively reached by both parties, you MUST "
         "include the exact phrase 'SIMULATION_COMPLETED' at the end of your response."
@@ -221,8 +250,13 @@ VGA_PURCHASE = NegotiationScenario(
         "AGREEMENT_REACHED",
         "SIMULATION_COMPLETED",
     ],
-    metadata={"domain": "Retail", "currency": "BRL", "difficulty": "medium", "label": "GPU purchase",
-              "aspects": "anchor, price research, conditional concessions, value creation, persuasion, deliberate decision"},
+    metadata={
+        "domain": "Retail",
+        "currency": "USD",
+        "difficulty": "medium",
+        "label": "GPU purchase",
+        "aspects": "anchor, price research, conditional concessions, value creation, persuasion, deliberate decision",
+    },
 )
 
 # 6. Car negotiation
@@ -252,8 +286,13 @@ CAR_NEGOTIATION = NegotiationScenario(
     opening_role="seller",
     max_turns=8,
     settlement_keywords=["AGREEMENT_REACHED", "SIMULATION_COMPLETED"],
-    metadata={"domain": "Retail", "currency": "BRL", "difficulty": "medium", "label": "Car negotiation",
-              "aspects": "anchor, utility, conditional concessions, value creation, inspection"},
+    metadata={
+        "domain": "Retail",
+        "currency": "USD",
+        "difficulty": "medium",
+        "label": "Car negotiation",
+        "aspects": "anchor, utility, conditional concessions, value creation, inspection",
+    },
 )
 
 # 7. House negotiation
@@ -283,8 +322,13 @@ HOUSE_NEGOTIATION = NegotiationScenario(
     opening_role="seller",
     max_turns=10,
     settlement_keywords=["AGREEMENT_REACHED", "SIMULATION_COMPLETED"],
-    metadata={"domain": "Real Estate", "currency": "BRL", "difficulty": "hard", "label": "House negotiation",
-              "aspects": "anchor, utility, financing, inspection, conditional concessions, value creation"},
+    metadata={
+        "domain": "Real Estate",
+        "currency": "USD",
+        "difficulty": "hard",
+        "label": "House negotiation",
+        "aspects": "anchor, utility, financing, inspection, conditional concessions, value creation",
+    },
 )
 
 # 8. Salary negotiation (simple context)
@@ -312,8 +356,13 @@ SALARY_NEGOTIATION_SIMPLE = NegotiationScenario(
     opening_role="recruiter",
     max_turns=8,
     settlement_keywords=["AGREEMENT_REACHED", "SIMULATION_COMPLETED"],
-    metadata={"domain": "HR", "currency": "BRL", "difficulty": "medium", "label": "Salary negotiation (simple)",
-              "aspects": "anchor, utility, conditional concessions, value creation, benefits"},
+    metadata={
+        "domain": "HR",
+        "currency": "USD",
+        "difficulty": "medium",
+        "label": "Salary negotiation (simple)",
+        "aspects": "anchor, utility, conditional concessions, value creation, benefits",
+    },
 )
 
 # 9. Phone negotiation
@@ -342,14 +391,27 @@ PHONE_NEGOTIATION = NegotiationScenario(
     opening_role="seller",
     max_turns=8,
     settlement_keywords=["AGREEMENT_REACHED", "SIMULATION_COMPLETED"],
-    metadata={"domain": "Retail", "currency": "BRL", "difficulty": "easy", "label": "Phone negotiation",
-              "aspects": "anchor, price research, bundles, conditional concessions, value creation"},
+    metadata={
+        "domain": "Retail",
+        "currency": "USD",
+        "difficulty": "easy",
+        "label": "Phone negotiation",
+        "aspects": "anchor, price research, bundles, conditional concessions, value creation",
+    },
 )
 
 # Registry for easy lookup
 SCENARIO_REGISTRY: dict[str, NegotiationScenario] = {
-    s.name: s for s in [
-        SALARY_NEGOTIATION, COMPANY_ACQUISITION, STRATEGIC_SUPPLIER_CONTRACT, PROPERTY_BOUNDARY_DISPUTE, VGA_PURCHASE,
-        CAR_NEGOTIATION, HOUSE_NEGOTIATION, SALARY_NEGOTIATION_SIMPLE, PHONE_NEGOTIATION,
+    s.name: s
+    for s in [
+        SALARY_NEGOTIATION,
+        COMPANY_ACQUISITION,
+        STRATEGIC_SUPPLIER_CONTRACT,
+        PROPERTY_BOUNDARY_DISPUTE,
+        VGA_PURCHASE,
+        CAR_NEGOTIATION,
+        HOUSE_NEGOTIATION,
+        SALARY_NEGOTIATION_SIMPLE,
+        PHONE_NEGOTIATION,
     ]
 }
