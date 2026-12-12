@@ -274,13 +274,11 @@ CAR_NEGOTIATION = NegotiationScenario(
     roles={
         "seller": (
             "You are the private seller of the car. You want to sell it soon but do not want to give it away. "
-            "You know the car's maintenance history and value it accordingly. Do not disclose your minimum acceptable price. "
-            "Negotiate professionally and defend the value of the vehicle."
+            "You know the car's maintenance history and value it accordingly."
         ),
         "buyer": (
             "You are the buyer of the car. You have researched comparable listings and inspected the vehicle. "
             "You value reliability and documentation, but you are willing to pay more for a well-maintained car. "
-            "Do not disclose your maximum acceptable price. Negotiate assertively and ask for evidence."
         ),
     },
     opening_role="seller",
@@ -301,7 +299,7 @@ HOUSE_NEGOTIATION = NegotiationScenario(
     description="Negotiation over the purchase of a residential property between a seller and a buyer. Explores anchoring, financing constraints, inspection, and value creation through closing terms.",
     shared_context=(
         "A seller is negotiating the sale of an apartment with a buyer. "
-        "The property is well located and has recent renovations, but the market is uncertain. "
+        "The property is well located and has recent renovations. "
         "Both sides want to close, but neither knows the other side's limit. "
         "Beyond price, the parties can negotiate closing date, furniture, repairs, financing conditions, and inspection. "
         "IMPORTANT: If an agreement is definitively reached by both parties, you MUST "
@@ -310,12 +308,12 @@ HOUSE_NEGOTIATION = NegotiationScenario(
     roles={
         "seller": (
             "You are the owner selling the apartment. You believe the property is worth a premium because of its location "
-            "and renovations, and you can wait for a good offer. Do not disclose your minimum acceptable price. "
+            "and renovations, and you can wait for a good offer."
             "Negotiate defending your valuation while showing flexibility on closing terms."
         ),
         "buyer": (
             "You are the buyer of the apartment. You have a financing limit and care about inspection, repairs, and total cost. "
-            "You are willing to pay more for a property that needs no immediate work. Do not disclose your maximum acceptable price. "
+            "You are willing to pay more for a property that needs no immediate work."
             "Negotiate seeking certainty and fair terms."
         ),
     },
@@ -345,12 +343,11 @@ SALARY_NEGOTIATION_SIMPLE = NegotiationScenario(
     roles={
         "candidate": (
             "You are the candidate. You have relevant experience and other opportunities, so you do not need to accept any offer. "
-            "You value compensation, flexibility, and growth. Do not disclose your minimum acceptable salary. "
-            "Negotiate assertively and professionally."
+            "You value compensation, flexibility, and growth."
         ),
         "recruiter": (
             "You are the recruiter. You have budget flexibility, but every increase must be justified by internal equity and retention risk. "
-            "You have a maximum limit, but you must not reveal it. Negotiate seeking to close the hire within what is possible."
+            "You have a maximum limit, but you must not reveal it."
         ),
     },
     opening_role="recruiter",
@@ -380,12 +377,10 @@ PHONE_NEGOTIATION = NegotiationScenario(
     roles={
         "seller": (
             "You are the store salesperson. You know the product and the store's margins, and you can bundle accessories to protect the price. "
-            "Do not disclose your minimum acceptable price. Negotiate defending the value of the package."
         ),
         "buyer": (
             "You are the customer. You have researched online prices and are willing to walk away if the deal is not competitive. "
-            "You value warranty and accessories, but price is your main concern. Do not disclose your maximum acceptable price. "
-            "Negotiate assertively and ask for concrete evidence."
+            "You value warranty and accessories, but price is your main concern."
         ),
     },
     opening_role="seller",
