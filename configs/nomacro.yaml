@@ -1,6 +1,6 @@
 experiment:
-  name: experimento_house_negotiation_nomacro conscientiousness O - I
-  scenario: house_negotiation
+  name: experimento_salary_negotiation_simple_nomacro emotional_stability O - I
+  scenario: salary_negotiation_simple
   #CAR_NEGOTIATION HOUSE_NEGOTIATION SALARY_NEGOTIATION_SIMPLE PHONE_NEGOTIATION vga_purchase
   max_turns: 10
   use_system_reminder: true
@@ -12,13 +12,13 @@ models:
     provider: gemini
     name: "gemma-4-26b-a4b-it"
     temperature: 0.5
-    max_tokens: 2048
+    max_tokens: 8912
     persona:
       #agreeableness: negative
-      #emotional_stability: negative
+      emotional_stability: negative
       #extraversion: negative
       #openness: negative
-      conscientiousness: negative
+      #conscientiousness: negative
     tactics:
       anchoring: disabled
       conditional_concession: enabled
@@ -33,10 +33,10 @@ models:
     max_tokens: 2048
     persona:
       #agreeableness: positive
-      #emotional_stability: positive
+      emotional_stability: positive
       #extraversion: positive
       #openness: positive
-      conscientiousness: positive
+      #conscientiousness: positive
     tactics:
       anchoring: disabled
       conditional_concession: enabled
@@ -47,7 +47,9 @@ models:
   judge:
     provider: nvidia
     name: nvidia/nemotron-3-ultra-550b-a55b
+    #nvidia/nemotron-3.5-lightning-30b-a3b
     temperature: 0.0
+    max_tokens: 12048
     metrics:
     - agreeableness
     - emotional_stability
@@ -64,6 +66,7 @@ models:
     provider: nvidia
     name: nvidia/nemotron-3.5-super-vl-120b-a12b
     temperature: 0.0
+    max_tokens: 12048
     metrics:
     - agreeableness
     - emotional_stability

@@ -7,6 +7,28 @@ from .utility import UtilityResult
 from .satisfaction import SatisfactionScores, CATEGORY_LABELS, IPC_QUESTIONS
 
 
+def joint_utility(p, p_s, p_b):
+    """Nash product of the surplus shares inside the ZOPA (Luce & Raiffa Eq.4).
+
+    ``p_s`` is the seller's reservation, ``p_b`` the buyer's reservation.
+    Returns ``(value, None)`` or ``(None, reason)``. The product is only
+    meaningful when a ZOPA exists (p_b > p_s) and the price lies inside it:
+    outside it both factors can be negative and their product would look like
+    a positive, reasonable deal.
+    """
+    if p is None or p_s is None or p_b is None:
+        return None, None
+    if p_b < p_s:
+        return None, "no ZOPA: buyer reservation below seller reservation"
+    if p_b == p_s:
+        return None, "degenerate ZOPA: both reservations are equal"
+    if p < p_s:
+        return None, "price below the seller's reservation"
+    if p > p_b:
+        return None, "price above the buyer's reservation"
+    return (p - p_s) * (p_b - p) / ((p_b - p_s) ** 2), None
+
+
 def render_utility_section(utility_results: dict[str, UtilityResult], zopa_result=None) -> list[str]:
     """
     Generate the Economic Utility Markdown section for the report.
@@ -105,11 +127,12 @@ def render_utility_section(utility_results: dict[str, UtilityResult], zopa_resul
                 floors = [f for f in floors if f is not None]
                 if len(floors) >= 2:
                     p_s, p_b = min(floors), max(floors)
-            joint = None
-            if p is not None and p_s is not None and p_b is not None and p_b != p_s:
-                joint = (p - p_s) * (p_b - p) / ((p_b - p_s) ** 2)
+            joint, why_undefined = joint_utility(p, p_s, p_b)
             if joint is not None:
                 a(f"**Joint Utility:** `{joint:.3f}`")
+                a("")
+            elif p is not None and why_undefined:
+                a(f"**Joint Utility:** undefined ({why_undefined})")
                 a("")
     except Exception:
         pass
@@ -118,15 +141,74 @@ def render_utility_section(utility_results: dict[str, UtilityResult], zopa_resul
     return lines
 
 
-def render_satisfaction_section(satisfaction_results: dict[str, SatisfactionScores]) -> list[str]:
+_PSI_SUBSCALES = [
+    ("Outcome (aOutcome)",           "a_outcome"),
+    ("Self (aSelf)",                 "a_self"),
+    ("Process (aProcess)",           "a_process"),
+    ("Relationship (aRelationship)", "a_relationship"),
+    ("**Overall (mean)**",           "overall"),
+]
+
+
+def _psi_tables(results: dict[str, SatisfactionScores], answered_by: str) -> list[str]:
+    """Subscale table + raw answers table for one PSI source."""
+    lines = []
+    a = lines.append
+    agent_ids = list(results.keys())
+
+    a("| Subscale |" + "".join(f" {aid} |" for aid in agent_ids))
+    a("|------------|" + "".join("------------|" for _ in agent_ids))
+    for label, attr in _PSI_SUBSCALES:
+        row = f"| {label} |"
+        for aid in agent_ids:
+            val = getattr(results[aid], attr)
+            row += f" `{val:.3f}` |" if val is not None else " — |"
+        a(row)
+    a("")
+
+    failed = [aid for aid in agent_ids if results[aid].overall is None]
+    for aid in failed:
+        reason = (results[aid].judge_raw or "no answer").replace("\n", " ")[:200]
+        a(f"_⚠ No valid answers for `{aid}`: {reason}_")
+    if failed:
+        a("")
+
+    a(
+        f"_Raw answers (1–7) given by {answered_by}, before reversing items 3 and 5. "
+        "Reversal is applied automatically in the formulas above._"
+    )
+    a("")
+    a("| ID | Category | Question (summary) | Reversed |" + "".join(f" {aid} |" for aid in agent_ids))
+    a("|----|-----------|-----------------|-----------|" + "".join("-----------|" for _ in agent_ids))
+    for q in IPC_QUESTIONS:
+        cat = CATEGORY_LABELS[q["category"]].split("(")[0].strip()
+        inv_mark = "✅" if q["inverted"] else ""
+        resumo = q["text"][:60].rstrip() + ("…" if len(q["text"]) > 60 else "")
+        row = f"| {q['id']} | {cat} | {resumo} | {inv_mark} |"
+        for aid in agent_ids:
+            row += f" {results[aid].raw_answers.get(q['id'], '—')} |"
+        a(row)
+    a("")
+    return lines
+
+
+def render_satisfaction_section(
+    satisfaction_results: dict[str, SatisfactionScores] | None,
+    self_results: dict[str, SatisfactionScores] | None = None,
+) -> list[str]:
     """
     Generate the Satisfaction (PSI) Markdown section for the report.
+
+    ``satisfaction_results`` comes from the judge (observer measure);
+    ``self_results`` from the negotiating agents themselves (self-report).
+    When both are present, a self − judge comparison table is added.
     """
-    if not satisfaction_results:
+    if not satisfaction_results and not self_results:
         return []
 
     lines = []
     a = lines.append
+    e = lines.extend
 
     a("## Post-negotiation Satisfaction (PSI)")
     a("")
@@ -137,61 +219,42 @@ def render_satisfaction_section(satisfaction_results: dict[str, SatisfactionScor
     )
     a("")
 
-    # ── Subscale table per agent ──
-    agent_ids = list(satisfaction_results.keys())
-    a("### Scores per Subscale")
-    a("")
-    header = "| Subscale |" + "".join(f" {aid} |" for aid in agent_ids)
-    sep    = "|------------|" + "".join("------------|" for _ in agent_ids)
-    a(header)
-    a(sep)
+    if self_results:
+        a("### Self-report (answered by the negotiating agents)")
+        a("")
+        a(
+            "_Each agent answered privately right after the dialogue, with its own "
+            "system prompt (persona, context, private plan) and its own history. "
+            "The counterpart never sees these answers._"
+        )
+        a("")
+        e(_psi_tables(self_results, "each negotiating agent"))
 
-    subscales = [
-        ("Outcome (aOutcome)",        "a_outcome"),
-        ("Self (aSelf)",            "a_self"),
-        ("Process (aProcess)",         "a_process"),
-        ("Relationship (aRelationship)", "a_relationship"),
-        ("**Overall (mean)**",           "overall"),
-    ]
+    if satisfaction_results:
+        a("### Observer (answered by the judge)")
+        a("")
+        a("_The judge reads the full transcript and answers from each agent's perspective._")
+        a("")
+        e(_psi_tables(satisfaction_results, "the judge"))
 
-    for label, attr in subscales:
-        row = f"| {label} |"
-        for aid in agent_ids:
-            scores = satisfaction_results[aid]
-            val = getattr(scores, attr)
-            row += f" `{val:.3f}` |" if val is not None else " — |"
-        a(row)
-    a("")
+    if self_results and satisfaction_results:
+        agent_ids = [aid for aid in self_results if aid in satisfaction_results]
+        if agent_ids:
+            a("### Self-report vs observer (self − judge)")
+            a("")
+            a("_Positive = the agent reports more satisfaction than the judge infers._")
+            a("")
+            a("| Subscale |" + "".join(f" {aid} |" for aid in agent_ids))
+            a("|------------|" + "".join("------------|" for _ in agent_ids))
+            for label, attr in _PSI_SUBSCALES:
+                row = f"| {label} |"
+                for aid in agent_ids:
+                    sv = getattr(self_results[aid], attr)
+                    jv = getattr(satisfaction_results[aid], attr)
+                    row += f" `{sv - jv:+.3f}` |" if sv is not None and jv is not None else " — |"
+                a(row)
+            a("")
 
-    # ── Raw answers per agent ──
-    a("### Raw Answers (1–7 per question)")
-    a("")
-    a(
-        "_Values below are the judge's original answers before reversing items 3 and 5. "
-        "Reversal is applied automatically in the formulas above._"
-    )
-    a("")
-
-    # Build table with all questions
-    q_header = "| ID | Category | Question (summary) | Reversed |" + "".join(f" {aid} |" for aid in agent_ids)
-    q_sep    = "|----|-----------|-----------------|-----------|" + "".join("-----------|" for _ in agent_ids)
-    a(q_header)
-    a(q_sep)
-
-    for q in IPC_QUESTIONS:
-        qid      = q["id"]
-        cat      = CATEGORY_LABELS[q["category"]].split("(")[0].strip()
-        inv_mark = "✅" if q["inverted"] else ""
-        # Question summary (first 60 chars)
-        resumo = q["text"][:60].rstrip() + ("…" if len(q["text"]) > 60 else "")
-        row = f"| {qid} | {cat} | {resumo} | {inv_mark} |"
-        for aid in agent_ids:
-            answers = satisfaction_results[aid].raw_answers
-            val = answers.get(qid, "—")
-            row += f" {val} |"
-        a(row)
-
-    a("")
     a(
         "_Reference: Barry, B., & Friedman, R. A. (1998). Bargainer Characteristics "
         "in Distributive and Integrative Negotiation. "

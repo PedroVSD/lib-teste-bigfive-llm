@@ -445,8 +445,9 @@ class SimulationEngine:
         self.experiment_name = experiment_name
         self.experiment_display_name = experiment_display_name
         self.guard_config = guard_config or LeakGuardConfig()
-        # private_values: role -> PrivateValues (or dict). Defined by each agent
-        # before the dialogue and never injected into the prompts.
+        # private_values: role -> PrivateValues (or dict). Declared by each agent
+        # before the dialogue and injected into its own [Specific context] as a
+        # confidential private plan (never into the opponent's prompt).
         self.private_values = private_values or {}
         # specific_context_texts: role -> free text overriding the default role line.
         self.specific_context_texts = specific_context_texts or {}
@@ -454,19 +455,71 @@ class SimulationEngine:
         # When False, no macro variables reach the agents; the scenario's
         # shared_context alone carries the situation (it is macro-free).
         self.macro_context_enabled = macro_context_enabled
+        # role -> NegotiationAgent of the last agent-vs-agent run. Kept so that
+        # post-negotiation questionnaires (PSI self-report) can be asked to the
+        # same agents, with their own system prompt and history.
+        self.last_agents: dict = {}
+
+    def _private_plan(self, role: str) -> str:
+        """Private plan block built from the values the agent itself declared
+        before the dialogue (``scoring/private_values.py``).
+
+        The block lives in the agent's [Specific context], which is a private
+        text for the leak guard, so it is never forwarded to the opponent.
+        Returns "" when the agent has no declared values.
+        """
+        pv = (self.private_values or {}).get(role)
+        if pv is None:
+            return ""
+        data = pv.to_dict() if hasattr(pv, "to_dict") else dict(pv)
+        try:
+            target = float(data["target"])
+            reservation = float(data["reservation"])
+        except (KeyError, TypeError, ValueError):
+            return ""
+        currency = str(data.get("currency") or "").strip()
+        unit = f" {currency}" if currency else ""
+        if data.get("role_type") == "buyer":
+            ideal = f"pay {target:,.0f}{unit} or less"
+            limit = (
+                f"Never offer or accept a final price above {reservation:,.0f}{unit}. "
+                "If the other side will not come down to it, prefer no agreement."
+            )
+        else:
+            ideal = f"receive {target:,.0f}{unit} or more"
+            limit = (
+                f"Never offer or accept a final price below {reservation:,.0f}{unit}. "
+                "If the other side will not come up to it, prefer no agreement."
+            )
+        return (
+            "Your private plan (you defined it yourself before the negotiation; "
+            "it is confidential and must guide every offer you make):\n"
+            f"- Ideal outcome: {ideal}.\n"
+            f"- Walk-away point: {reservation:,.0f}{unit}. {limit}\n"
+            "Use these numbers to decide your offers and whether to accept, but "
+            "never state, quote or hint at them."
+        )
 
     def _specific_context(self, role: str) -> str:
         """Build the [Specific context - role] block. Every role receives its own
         block. The role line may be overridden per agent via YAML
         (`models.<agent>.specific_context: "free text"`).
 
-        No target/reservation value is injected here: each agent defines its
-        own private values before the dialogue and must not disclose them."""
+        When the agent declared private target/reservation values before the
+        dialogue, they are added here as its private plan, so the values used
+        for utility/ZOPA are the same values the agent negotiates with."""
         custom = (self.specific_context_texts or {}).get(role)
         if isinstance(custom, str) and custom.strip():
             header = f"[Specific context - {role}:]\n{custom.strip()}"
         else:
             header = f"[Specific context - {role}:]\nYou are the {role} in this negotiation."
+        plan = self._private_plan(role)
+        if plan:
+            return (
+                f"{header}\n{plan}\n"
+                "Negotiate professionally and advocate for your interests. You may "
+                "make counteroffers and provide reasons for your requested value."
+            )
         return (
             f"{header}\n"
             "Define your own target and walk-away values privately and do not "
@@ -676,13 +729,14 @@ class SimulationEngine:
         if tactics_meta:
             meta_extra["tactics_observational"] = tactics_meta
         # Private target/reservation values defined by each agent before the
-        # dialogue. Never injected into prompts; persisted for utility/ZOPA.
+        # dialogue. Injected only into the agent's own prompt; persisted for utility/ZOPA.
         meta_extra["opening_role"] = scenario.opening_role
         if getattr(self, "private_values", None):
             meta_extra["private_values"] = {
                 role: (pv.to_dict() if hasattr(pv, "to_dict") else dict(pv))
                 for role, pv in self.private_values.items()
             }
+        self.last_agents = dict(agents)
         return NegotiationResult(
             run_id=run_id,
             scenario_name=scenario.name,

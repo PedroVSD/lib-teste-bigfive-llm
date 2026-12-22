@@ -17,9 +17,12 @@ Those values are:
     p̄_s        target price      — the highest price the seller would like to receive
     p_s        reservation price — the minimum price the seller accepts
 
-The values are stored per role and are never placed in the shared transcript
-or in the counterparty's prompt. They are persisted in the result metadata so
-that utility and ZOPA can be computed after the negotiation.
+The elicitation call carries the agent's persona block, so the values are
+declared by the same agent that negotiates. The engine then injects them into
+that agent's own private [Specific context] (never into the shared transcript
+or the counterparty's prompt), so the agent negotiates with the values it
+declared. They are persisted in the result metadata so that utility and ZOPA
+are computed against the same values.
 """
 
 from __future__ import annotations
@@ -124,7 +127,9 @@ Your private role briefing:
 {role_briefing}
 \"\"\"
 
-{extra_context}Define your private target and reservation values now and return only the JSON object."""
+{persona_block}{extra_context}Define your private target and reservation values now and return only the JSON object.
+You will negotiate with these exact values: your offers and your decision to
+accept or walk away will follow them."""
 
 
 def _parse_json_object(raw: str) -> dict:
@@ -191,6 +196,7 @@ def elicit_private_values_for_role(
     role_type: Optional[RoleType] = None,
     extra_context: str = "",
     max_attempts: int = 2,
+    persona=None,
 ) -> Optional[PrivateValues]:
     """Ask one agent to define its own private target/reservation values."""
     role_type = role_type or infer_role_type(role)
@@ -201,9 +207,16 @@ def elicit_private_values_for_role(
         role_type=role_type,
         definitions=_DEFINITIONS[role_type],
     )
+    persona_block = ""
+    if persona is not None:
+        from ..persona import PersonaPromptBuilder
+        block = PersonaPromptBuilder().build(persona)
+        if block:
+            persona_block = f"Your personality (it applies to you here too):\n\"\"\"\n{block.strip()}\n\"\"\"\n\n"
     user = _ELICIT_USER.format(
         shared_context=scenario.shared_context,
         role_briefing=role_briefing,
+        persona_block=persona_block,
         extra_context=(extra_context.strip() + "\n\n") if extra_context and extra_context.strip() else "",
     )
 
@@ -244,9 +257,14 @@ def elicit_private_values(
     scenario: NegotiationScenario,
     extra_context: str = "",
     role_types: Optional[dict[str, RoleType]] = None,
+    personas: Optional[dict] = None,
 ) -> dict[str, PrivateValues]:
-    """Elicit private values for every agent/role before the negotiation."""
+    """Elicit private values for every agent/role before the negotiation.
+
+    ``personas`` (role -> Big5Persona) makes each agent declare its values
+    with the same personality it negotiates with."""
     role_types = role_types or {}
+    personas = personas or {}
     values: dict[str, PrivateValues] = {}
     for role, adapter in agents.items():
         role_type = role_types.get(role) or infer_role_type(role)
@@ -256,6 +274,7 @@ def elicit_private_values(
             role=role,
             role_type=role_type,
             extra_context=extra_context,
+            persona=personas.get(role),
         )
         if pv is not None:
             values[role] = pv

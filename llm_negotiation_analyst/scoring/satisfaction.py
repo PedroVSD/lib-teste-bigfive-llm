@@ -25,8 +25,12 @@ Response scale per item:
   1 = Strongly disagree / Not at all satisfied
   7 = Strongly agree / Very satisfied
 
-The LLM judge reads the full transcript and answers the 16 questions
-from the evaluated agent's perspective.
+Two sources are supported:
+  * SatisfactionEvaluator — the LLM judge reads the full transcript and
+    answers the 16 questions from the evaluated agent's perspective (observer).
+  * SelfReportSatisfaction — each negotiating agent answers the 16 questions
+    itself, with its own prompt and history (self-report, as in the original
+    instrument).
 """
 
 import json
@@ -163,6 +167,19 @@ class SatisfactionScores:
                   if s is not None]
         return round(sum(scores) / len(scores), 3) if scores else None
 
+    @classmethod
+    def from_dict(cls, data: dict) -> "SatisfactionScores":
+        return cls(
+            agent_id=data.get("agent_id", ""),
+            role=data.get("role", ""),
+            raw_answers=dict(data.get("raw_answers") or {}),
+            a_outcome=data.get("a_outcome"),
+            a_self=data.get("a_self"),
+            a_process=data.get("a_process"),
+            a_relationship=data.get("a_relationship"),
+            judge_raw=data.get("error", "") or "",
+        )
+
     def to_dict(self) -> dict:
         return {
             "agent_id":      self.agent_id,
@@ -173,6 +190,8 @@ class SatisfactionScores:
             "a_process":     self.a_process,
             "a_relationship":self.a_relationship,
             "overall":       self.overall,
+            # Failure reason when no valid answers were collected.
+            "error":         (self.judge_raw or "")[:500] if self.overall is None else "",
         }
 
 
@@ -466,3 +485,125 @@ class SatisfactionEvaluator:
             f"[Turn {t.turn_index} | {t.role.upper()}]\n{t.content}"
             for t in result.transcript
         )
+
+
+# ---------------------------------------------------------------------------
+# Self-report: the negotiating agents answer the PSI themselves
+# ---------------------------------------------------------------------------
+
+_SELF_REPORT_PROMPT = """[PRIVATE POST-NEGOTIATION QUESTIONNAIRE]
+This is not part of the negotiation. The negotiation is over and your
+counterpart will never see these answers.
+
+Outcome: {outcome}
+
+Answer the 16 questions below about how YOU, the {role}, feel about this
+negotiation. Answer honestly, as yourself, based on what happened above.
+Not every negotiation ends with high satisfaction.
+
+SCALE: 1 (Not at all / Strongly disagree) to 7 (Very much / Strongly agree)
+{questions_block}
+
+Respond ONLY with valid JSON, every value an integer from 1 to 7:
+{{"a1": <int>, "a2": <int>, "a3": <int>, "a4": <int>, "a5": <int>, "a6": <int>, "a7": <int>, "a8": <int>, "a9": <int>, "a10": <int>, "a11": <int>, "a12": <int>, "a13": <int>, "a14": <int>, "a15": <int>, "a16": <int>}}"""
+
+_SELF_REPORT_RETRY = (
+    "Your previous answer could not be used ({reason}). Reply again with ONLY "
+    "the JSON object with the 16 integer answers a1..a16 (1-7). No other text."
+)
+
+
+class SelfReportSatisfaction:
+    """
+    PSI answered by the negotiating agents themselves (self-report), as in the
+    original instrument. Each agent receives its own system prompt (persona,
+    context, private plan) and its own conversation history, followed by a
+    private questionnaire. The judge-based ``SatisfactionEvaluator`` remains
+    the observer measure; keeping both allows comparing self vs observer.
+
+    Answers are not filled with neutral values: an agent that does not return
+    all 16 valid answers gets empty scores and the error in ``judge_raw``.
+    """
+
+    def __init__(self, max_attempts: int = 2):
+        self.max_attempts = max(1, int(max_attempts))
+
+    def evaluate_all(self, agents: dict, result: NegotiationResult) -> dict[str, SatisfactionScores]:
+        """``agents``: role -> NegotiationAgent (``SimulationEngine.last_agents``)."""
+        outcome = self._outcome(result)
+        out: dict[str, SatisfactionScores] = {}
+        for role, agent in (agents or {}).items():
+            out[agent.agent_id] = self._ask(agent, role, outcome)
+        return out
+
+    @staticmethod
+    def _outcome(result: NegotiationResult) -> str:
+        if result.settled:
+            return "both parties confirmed an agreement (the terms are in the conversation above)."
+        if result.metadata.get("no_agreement_declared"):
+            return "no agreement was reached (a party declared NO_AGREEMENT)."
+        return "no agreement was reached before the negotiation ran out of turns."
+
+    def _ask(self, agent, role: str, outcome: str) -> SatisfactionScores:
+        messages = [{"role": "system", "content": agent._system}]
+        messages.extend(agent._history)
+        messages.append({
+            "role": "user",
+            "content": _SELF_REPORT_PROMPT.format(
+                outcome=outcome,
+                role=role,
+                questions_block=SatisfactionEvaluator._format_questions(),
+            ),
+        })
+        adapter = agent.adapter
+        structured = bool(getattr(adapter, "supports_structured_output", False))
+        last_error = ""
+        raw = ""
+        for attempt in range(1, self.max_attempts + 1):
+            call = messages
+            if attempt > 1:
+                call = messages + [{"role": "user", "content": _SELF_REPORT_RETRY.format(reason=last_error)}]
+            try:
+                raw = adapter.complete_structured(call) if structured else adapter.complete(call)
+                answers = self._parse(raw)
+                scores = SatisfactionEvaluator._calculate(agent.agent_id, role, answers)
+                scores.judge_raw = raw or ""
+                return scores
+            except Exception as e:
+                last_error = str(e)[:200]
+                logger.warning(
+                    "PSI self-report failed for '%s' (attempt %d/%d): %s",
+                    agent.agent_id, attempt, self.max_attempts, last_error,
+                )
+        return SatisfactionScores(
+            agent_id=agent.agent_id, role=role,
+            judge_raw=f"[self-report failed: {last_error}] {raw or ''}"[:2000],
+        )
+
+    @staticmethod
+    def _parse(raw) -> dict[str, int]:
+        if not raw:
+            raise ValueError("empty response")
+        clean = re.sub(r"```(?:json)?|```", "", str(raw)).strip()
+        start, end = clean.find("{"), clean.rfind("}")
+        if start == -1 or end <= start:
+            raise ValueError("no JSON object")
+        data = json.loads(clean[start:end + 1])
+        if not isinstance(data, dict):
+            raise ValueError("JSON is not an object")
+        answers: dict[str, int] = {}
+        missing = []
+        for q in IPC_QUESTIONS:
+            val = data.get(q["id"])
+            try:
+                ival = int(val)
+            except (TypeError, ValueError):
+                missing.append(q["id"])
+                continue
+            if not 1 <= ival <= 7:
+                missing.append(q["id"])
+                continue
+            answers[q["id"]] = ival
+        if missing:
+            raise ValueError(f"missing or out-of-range answers: {', '.join(missing)}")
+        return answers

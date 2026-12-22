@@ -26,9 +26,10 @@ from llm_negotiation_analyst.scoring.evaluator import EvaluatorConfig
 from llm_negotiation_analyst.scoring.utility import UtilityCalculator, RoleUtilityParams
 from llm_negotiation_analyst.scoring.private_values import elicit_private_values
 from llm_negotiation_analyst.scoring.zopa import compute_zopa
-from llm_negotiation_analyst.scoring.satisfaction import SatisfactionEvaluator
+from llm_negotiation_analyst.scoring.satisfaction import SatisfactionEvaluator, SatisfactionScores
 from llm_negotiation_analyst.report.generator import generate_report
 from llm_negotiation_analyst.guards import LeakGuardConfig
+from llm_negotiation_analyst.storage import StorageManager, result_prefix
 
 load_dotenv()
 
@@ -246,6 +247,15 @@ def parse_bfi_enabled(config: dict) -> bool:
     return bool(cfg)
 
 
+def parse_psi_self_report(config: dict) -> bool:
+    """Top-level `psi: {self_report: false}` disables the PSI self-report of the
+    negotiating agents (default True). The judge PSI always runs."""
+    cfg = (config or {}).get("psi", {})
+    if isinstance(cfg, dict):
+        return bool(cfg.get("self_report", True))
+    return bool(cfg)
+
+
 def parse_bfi_missing_policy(config: dict) -> str:
     """Top-level `bfi: {missing: neutral|keep|raise}` (default neutral)."""
     cfg = (config or {}).get("bfi", True)
@@ -448,10 +458,11 @@ if __name__ == "__main__":
             bfi_results = None
 
     # 4.2 Private values — each agent defines its own target/reservation
-    # BEFORE the dialogue. Values are never injected into prompts and are
-    # persisted in the result metadata for utility/ZOPA.
+    # BEFORE the dialogue, with its own persona. The engine injects them into
+    # that agent's private [Specific context] (never the opponent's), and they
+    # are persisted in the result metadata for utility/ZOPA.
     print("Eliciting private target/reservation values (one call per agent)...")
-    private_values = elicit_private_values(agents_dict, scenario)
+    private_values = elicit_private_values(agents_dict, scenario, personas=personas_dict)
     if private_values:
         for role, pv in private_values.items():
             print(
@@ -504,6 +515,9 @@ if __name__ == "__main__":
         macro_context_enabled=macro_context_enabled,
         specific_context_texts=specific_context_texts or None,
         guard_config=guard_config,
+        # Persist once at the end (step 9), after ZOPA/BFI enter the metadata.
+        save_outputs=False,
+        self_report_psi=parse_psi_self_report(config),
     )
     print("Simulation done.")
 
@@ -538,6 +552,15 @@ if __name__ == "__main__":
     sat_evaluator        = SatisfactionEvaluator(judge=ag_judge)
     satisfaction_results = sat_evaluator.evaluate_all(result)
     print("Satisfaction evaluated.")
+    # Persist both PSI sources in the metadata (JSONL): judge = observer,
+    # psi_self = the negotiating agents' own answers (set by run_negotiation).
+    result.metadata["psi_judge"] = {
+        aid: sc.to_dict() for aid, sc in (satisfaction_results or {}).items()
+    }
+    self_satisfaction_results = {
+        aid: SatisfactionScores.from_dict(d)
+        for aid, d in (result.metadata.get("psi_self") or {}).items()
+    } or None
 
     # 8. Save BFI when present (for report and persistence)
     if 'bfi_results' in locals() and bfi_results:
@@ -552,15 +575,7 @@ if __name__ == "__main__":
                     except Exception:
                         bfi_to_save[k] = {"scores": getattr(v, "scores", {}), "raw_answers": getattr(v, "raw_answers", {})}
             result.metadata["bfi"] = bfi_to_save
-            # Prefix for saving BFI (same prefix as the report)
-            exp_name_tmp = result.metadata.get("experiment_name") or experiment_name or result.scenario_name
-            display_tmp = result.metadata.get("experiment_display_name") or result.metadata.get("experiment_title") or result.metadata.get("yaml_name")
-            if display_tmp:
-                safe_tmp = "".join(c if c.isalnum() or c in (" ", "-", "_") else "_" for c in str(display_tmp)).strip()
-                prefix_tmp = f"{safe_tmp}_{exp_name_tmp}_{result.scenario_name}" if exp_name_tmp else f"{safe_tmp}_{result.scenario_name}"
-            else:
-                prefix_tmp = f"{exp_name_tmp}_{result.scenario_name}" if exp_name_tmp else result.scenario_name
-            bfi_path = f"results/{prefix_tmp}_{result.run_id}_bfi.json"
+            bfi_path = f"results/{result_prefix(result)}_{result.run_id}_bfi.json"
             pathlib.Path("results").mkdir(parents=True, exist_ok=True)
             with open(bfi_path, "w", encoding="utf-8") as f:
                 json.dump(bfi_to_save, f, ensure_ascii=False, indent=2)
@@ -569,14 +584,11 @@ if __name__ == "__main__":
             print(f"BFI save failed: {e}")
             import traceback; traceback.print_exc()
 
-    # 9. Regenerate the report with the new sections (uses display_name + experiment_name in the filename)
-    exp_name = result.metadata.get("experiment_name") or experiment_name or result.scenario_name
-    display = result.metadata.get("experiment_display_name") or result.metadata.get("experiment_title") or result.metadata.get("yaml_name")
-    if display:
-        safe_display = "".join(c if c.isalnum() or c in (" ", "-", "_") else "_" for c in str(display)).strip()
-        prefix = f"{safe_display}_{exp_name}_{result.scenario_name}" if exp_name else f"{safe_display}_{result.scenario_name}"
-    else:
-        prefix = f"{exp_name}_{result.scenario_name}" if exp_name else result.scenario_name
+    # 9. Persist everything once: JSONL (with ZOPA/BFI in the metadata) + report
+    storage = StorageManager(base_dir="results")
+    storage.save_result(result)
+    storage.save_scores(result, profiles)
+    prefix = result_prefix(result)
     report_path = f"results/{prefix}_{result.run_id}_report.md"
 
     # Persist the private target/reservation values for later objective scoring.
@@ -604,6 +616,7 @@ if __name__ == "__main__":
         output_path=report_path,
         utility_results=utility_results,
         satisfaction_results=satisfaction_results,
+        self_satisfaction_results=self_satisfaction_results,
         bfi_results=bfi_for_report,
         zopa_result=zopa_result,
     )

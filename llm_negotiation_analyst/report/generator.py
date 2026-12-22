@@ -138,6 +138,7 @@ def generate_report(
     utility_results: Optional[dict] = None,
     satisfaction_results: Optional[dict] = None,
     bfi_results: Optional[dict] = None,
+    self_satisfaction_results: Optional[dict] = None,
     zopa_result=None,
 ) -> str:
     lines: list[str] = []
@@ -506,8 +507,8 @@ def generate_report(
 
     # ── 6. SATISFACTION ───────────────────────────
     e(["## 6. Subjective / Perceptual Evaluation (Ordinal 1–7)", ""])
-    if satisfaction_results:
-        e(render_satisfaction_section(satisfaction_results))
+    if satisfaction_results or self_satisfaction_results:
+        e(render_satisfaction_section(satisfaction_results, self_results=self_satisfaction_results))
     else:
         a("_No subjective evaluation collected (PSI 1–7). Subjectivity stays separate from behavioral metrics._")
         a("")
@@ -560,7 +561,7 @@ def generate_report(
     a("- **Big Five polarity:** induced `positive` → expected `PRESENT` (high pole); `negative` → expected `ABSENT` (high pole absent = low pole). Alignment: `PRESENT≥50%` compatible with `positive`, `ABSENT≥50%` compatible with `negative`. For tactics `enabled→PRESENT`, `disabled→ABSENT`.")
     a("- **Negotiation Outcomes:** categorical `agreement` `AGREEMENT | NO_AGREEMENT` (requires confirmation from both roles). Continuous `final_price` is not binarized.")
     a("- **Utility:** continuous 0–1 per role (`(p - p_floor)/(p_target - p_floor)`). May be <0 or >1. `joint_utility` is the Nash product (Luce & Raiffa Eq.4).")
-    a("- **Subjective/Perceptual:** ordinal `1–7` scale (PSI: outcome, self, process, relationship) — separate from behavioral metrics.")
+    a("- **Subjective/Perceptual:** ordinal `1–7` scale (PSI: outcome, self, process, relationship) — separate from behavioral metrics. Two sources: the judge (observer, reads the transcript) and the negotiating agents themselves (self-report, private questionnaire after the dialogue).")
     a("- **Judge independence:** judge separated from negotiating agents to avoid self-evaluation bias.")
     a("- **IRR:** when `second_judge` is used, `confidence` = per-turn categorical agreement rate (1.0 agree, 0.0 disagree, 0.5 when one is NA).")
     a("- **Reproducibility:** use `temperature=0` and `seed` for deterministic results.")

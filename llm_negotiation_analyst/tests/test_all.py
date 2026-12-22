@@ -439,7 +439,7 @@ class TestSimulationEngine:
         # Content comes from the LLM, not from fixed text
         assert first.content in ("CANDIDATE free opening.", "RECRUITER free opening.")
 
-    def test_specific_context_never_injects_private_values(self):
+    def test_specific_context_injects_only_own_private_values(self):
         from llm_negotiation_analyst.simulation.engine import NegotiationAgent, SimulationEngine
         from unittest.mock import Mock
         scenario = SALARY_NEGOTIATION
@@ -454,15 +454,20 @@ class TestSimulationEngine:
         assert "PRIVATE PLAN" not in specific
         assert "target and walk-away values privately" in specific
 
-        # Even when private values were elicited, they stay out of the prompt.
+        # Declared private values go into the agent's OWN specific context...
         engine_pv = SimulationEngine(
             scenario=scenario,
             agents={"candidate": MockAdapter("hi"), "recruiter": MockAdapter("hi")},
-            private_values={"candidate": {"target": 18000, "reservation": 15500}},
+            private_values={"candidate": {"role_type": "seller", "target": 18000, "reservation": 15500}},
         )
         specific_pv = engine_pv._specific_context("candidate")
-        assert "18,000" not in specific_pv
-        assert "15,500" not in specific_pv
+        assert "18,000" in specific_pv
+        assert "15,500" in specific_pv
+        assert "below 15,500" in specific_pv  # seller walk-away direction
+        assert "target and walk-away values privately" not in specific_pv
+        # ...and never into the counterpart's.
+        other = engine_pv._specific_context("recruiter")
+        assert "18,000" not in other and "15,500" not in other
 
         mock = Mock()
         mock.model = "test-model"
@@ -842,15 +847,29 @@ class TestEvaluator:
         assert pv_seller is not None
         assert pv_seller.target == 120 and pv_seller.reservation == 100
 
-    def test_private_values_are_not_injected_in_prompt(self):
+    def test_private_values_reach_only_their_own_agent(self):
         engine = SimulationEngine(
             scenario=SALARY_NEGOTIATION,
             agents={"candidate": MockAdapter("hi"), "recruiter": MockAdapter("hi")},
-            private_values={"candidate": {"target": 12345, "reservation": 10000}},
+            private_values={
+                "candidate": {"role_type": "seller", "target": 12345, "reservation": 10000},
+                "recruiter": {"role_type": "buyer", "target": 8000, "reservation": 11000},
+            },
         )
-        text = engine._specific_context("candidate")
-        assert "12,345" not in text and "10,000" not in text
-        assert "PRIVATE PLAN" not in text
+        cand = engine._specific_context("candidate")
+        recr = engine._specific_context("recruiter")
+        assert "12,345" in cand and "10,000" in cand and "11,000" not in cand
+        assert "8,000" in recr and "above 11,000" in recr and "12,345" not in recr
+
+    def test_joint_utility_undefined_outside_zopa(self):
+        from llm_negotiation_analyst.scoring.report_sections import joint_utility
+        assert joint_utility(120, 100, 150)[0] == pytest.approx(20 * 30 / 2500)
+        # no ZOPA: two negative factors must not give a positive product
+        val, why = joint_utility(124_000, 125_000, 115_000)
+        assert val is None and "no ZOPA" in why
+        assert joint_utility(102_000, 115_000, 115_000)[0] is None  # degenerate
+        assert joint_utility(90, 100, 150)[0] is None   # below seller reservation
+        assert joint_utility(160, 100, 150)[0] is None  # above buyer reservation
 
     def test_zopa_position_formula(self):
         seller = UtilityResult(
@@ -1549,6 +1568,26 @@ class TestStorage:
         assert paths["transcript"].exists()
         loaded = storage.load_transcript(result.run_id, result.scenario_name)
         assert len(loaded) == result.total_turns
+
+    def test_load_finds_files_saved_with_experiment_prefix(self, tmp_path):
+        # experimento.py always sets experiment_name (and often a display
+        # name), which prefixes the file names; loading must still find them.
+        result = self._make_result()
+        result.metadata["experiment_name"] = "nomacro"
+        result.metadata["experiment_display_name"] = "salary agreeableness I - O"
+        evaluator = Evaluator(judge=MockJudge(result="PRESENT"), config=EvaluatorConfig(dimensions=[Dimension.AGREEABLENESS]))
+        profiles = evaluator.evaluate_transcript(result.to_messages(), result.agent_roles, result.scenario_context)
+        storage = StorageManager(base_dir=str(tmp_path))
+        paths = storage.save_result(result)
+        storage.save_scores(result, profiles)
+        assert paths["transcript"].name.startswith("salary agreeableness I - O_nomacro_")
+        assert len(storage.load_transcript(result.run_id, result.scenario_name)) == result.total_turns
+        assert len(storage.load_scores(result.run_id, result.scenario_name)) == len(profiles)
+
+    def test_load_missing_run_returns_empty(self, tmp_path):
+        storage = StorageManager(base_dir=str(tmp_path))
+        assert storage.load_transcript("nope1234", "salary_negotiation") == []
+        assert storage.load_scores("nope1234", "salary_negotiation") == []
 
     def test_save_and_load_scores_categorical(self, tmp_path):
         result = self._make_result()

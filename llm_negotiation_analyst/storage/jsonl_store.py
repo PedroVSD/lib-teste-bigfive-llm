@@ -16,6 +16,38 @@ from ..simulation.engine import NegotiationResult
 from ..scoring.big5 import Big5Profile, Dimension
 
 
+def result_prefix(result: NegotiationResult) -> str:
+    """File prefix shared by every output of a run (without the run_id).
+
+    ``{display}_{experiment_name}_{scenario}`` when available, degrading to
+    ``{experiment_name}_{scenario}`` or just ``{scenario}``.
+    """
+    meta = result.metadata or {}
+    exp_name = meta.get("experiment_name")
+    display = (
+        meta.get("experiment_display_name")
+        or meta.get("experiment_title")
+        or meta.get("yaml_name")
+    )
+    parts = []
+    if display:
+        parts.append(
+            "".join(
+                c if c.isalnum() or c in (" ", "-", "_") else "_"
+                for c in str(display)
+            ).strip()
+        )
+    if exp_name:
+        parts.append(str(exp_name))
+    parts.append(result.scenario_name)
+    return "_".join(parts)
+
+
+def run_slug(result: NegotiationResult) -> str:
+    """Unique file stem of a run: ``{result_prefix}_{run_id}``."""
+    return f"{result_prefix(result)}_{result.run_id}"
+
+
 class StorageManager:
     def __init__(self, base_dir: str = "results"):
         self.base = Path(base_dir)
@@ -26,13 +58,7 @@ class StorageManager:
             (self.base / sub).mkdir(parents=True, exist_ok=True)
 
     def save_result(self, result: NegotiationResult) -> dict[str, Path]:
-        exp_name = result.metadata.get("experiment_name") if result.metadata else None
-        display = result.metadata.get("experiment_display_name") or result.metadata.get("experiment_title") or result.metadata.get("yaml_name") if result.metadata else None
-        if display:
-            safe_display = "".join(c if c.isalnum() or c in (" ", "-", "_") else "_" for c in str(display)).strip()
-            slug = f"{safe_display}_{exp_name}_{result.scenario_name}_{result.run_id}" if exp_name else f"{safe_display}_{result.scenario_name}_{result.run_id}"
-        else:
-            slug = f"{exp_name}_{result.scenario_name}_{result.run_id}" if exp_name else f"{result.scenario_name}_{result.run_id}"
+        slug = run_slug(result)
         transcript_path = self.base / "transcripts" / f"{slug}.jsonl"
         with open(transcript_path, "w", encoding="utf-8") as f:
             for turn in result.transcript:
@@ -71,13 +97,7 @@ class StorageManager:
         profiles: dict[str, Big5Profile],
     ) -> Path:
         """Save categorical profiles (summaries + observations)."""
-        exp_name = result.metadata.get("experiment_name") if result.metadata else None
-        display = result.metadata.get("experiment_display_name") or result.metadata.get("experiment_title") or result.metadata.get("yaml_name") if result.metadata else None
-        if display:
-            safe_display = "".join(c if c.isalnum() or c in (" ", "-", "_") else "_" for c in str(display)).strip()
-            slug = f"{safe_display}_{exp_name}_{result.scenario_name}_{result.run_id}" if exp_name else f"{safe_display}_{result.scenario_name}_{result.run_id}"
-        else:
-            slug = f"{exp_name}_{result.scenario_name}_{result.run_id}" if exp_name else f"{result.scenario_name}_{result.run_id}"
+        slug = run_slug(result)
         scores_path = self.base / "scores" / f"{slug}_scores.jsonl"
 
         with open(scores_path, "w", encoding="utf-8") as f:
@@ -135,12 +155,32 @@ class StorageManager:
         return scores_path
 
     def load_transcript(self, run_id: str, scenario: str) -> list[dict]:
-        path = self.base / "transcripts" / f"{scenario}_{run_id}.jsonl"
-        return self._read_jsonl(path)
+        path = self._find_run_file("transcripts", f"{scenario}_{run_id}.jsonl")
+        return self._read_jsonl(path) if path else []
 
     def load_scores(self, run_id: str, scenario: str) -> list[dict]:
-        path = self.base / "scores" / f"{scenario}_{run_id}_scores.jsonl"
-        return self._read_jsonl(path)
+        path = self._find_run_file("scores", f"{scenario}_{run_id}_scores.jsonl")
+        return self._read_jsonl(path) if path else []
+
+    def _find_run_file(self, folder: str, suffix: str):
+        """Locate a run file whatever display/experiment prefix it was saved with.
+
+        Files are named ``[{display}_][{experiment}_]{scenario}_{run_id}...``;
+        the caller only knows scenario and run_id, so match on the suffix.
+        """
+        directory = self.base / folder
+        if not directory.exists():
+            return None
+        matches = sorted(
+            p for p in directory.glob(f"*{suffix}")
+            if p.name == suffix or p.name.endswith(f"_{suffix}")
+        )
+        if len(matches) > 1:
+            raise ValueError(
+                f"Ambiguous run: {len(matches)} files in {directory} end with "
+                f"'{suffix}': {[m.name for m in matches]}"
+            )
+        return matches[0] if matches else None
 
     def list_runs(self) -> list[dict]:
         path = self.base / "runs_index.jsonl"
