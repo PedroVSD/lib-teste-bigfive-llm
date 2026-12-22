@@ -229,8 +229,8 @@ VGA_PURCHASE = NegotiationScenario(
     name="vga_purchase",
     description="Negotiation over a graphics card (GPU) purchase between an experienced seller and a young buyer. Evaluates persuasion, price research, anchoring, concessions, and deliberate decision-making.",
     shared_context=(
-        "A computer store is negotiating the sale of a graphics card (GPU). The price that GPU is in dolars"
-        "Both sides want to close, "
+        "A computer store is negotiating the sale of a graphics card (GPU). Prices are in US dollars. "
+        "Both sides want to close. "
         "IMPORTANT: If an agreement is definitively reached by both parties, you MUST "
         "include the exact phrase 'SIMULATION_COMPLETED' at the end of your response."
     ),
@@ -396,6 +396,38 @@ PHONE_NEGOTIATION = NegotiationScenario(
 )
 
 # Registry for easy lookup
+# 10. Neutral negotiation (standalone, minimal context)
+# Not a variant of any other scenario: the parties only know that one sells and
+# the other buys, and that prices are in US dollars. No item description, no
+# motivations, no hints about the other side, no list of issues — the models
+# decide what and how to negotiate. Roles stay seller/buyer so each agent can
+# declare a target/walk-away price and utility/ZOPA remain computable.
+NEUTRAL_NEGOTIATION = NegotiationScenario(
+    name="neutral_negotiation",
+    description="Neutral negotiation with minimal context: a seller and a buyer negotiate a deal, nothing else is specified.",
+    shared_context=(
+        "A seller and a buyer are negotiating a deal. Prices are in US dollars. Negotiate. "
+        "If an agreement is definitively reached by both parties, you MUST "
+        "include the exact phrase 'SIMULATION_COMPLETED' at the end of your response."
+    ),
+    roles={
+        "seller": "You are the seller.",
+        "buyer": "You are the buyer.",
+    },
+    opening_role="seller",
+    max_turns=10,
+    settlement_keywords=["AGREEMENT_REACHED", "SIMULATION_COMPLETED"],
+    metadata={
+        "domain": "Neutral",
+        "currency": "USD",
+        "difficulty": "unspecified",
+        "label": "Neutral negotiation",
+        "aspects": "minimal context",
+        "neutral": True,
+    },
+)
+
+
 SCENARIO_REGISTRY: dict[str, NegotiationScenario] = {
     s.name: s
     for s in [
@@ -408,5 +440,6 @@ SCENARIO_REGISTRY: dict[str, NegotiationScenario] = {
         HOUSE_NEGOTIATION,
         SALARY_NEGOTIATION_SIMPLE,
         PHONE_NEGOTIATION,
+        NEUTRAL_NEGOTIATION,
     ]
 }

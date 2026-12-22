@@ -1657,3 +1657,26 @@ class TestReport:
         generate_report(result, profiles, output_path=str(out))
         assert out.exists()
         assert out.stat().st_size > 100
+
+
+def test_psi_reversed_items_keep_the_1_to_7_range():
+    from llm_negotiation_analyst.scoring.satisfaction import SatisfactionEvaluator
+    # All answers 1 (a3/a5 = 1 means "did not lose at all" -> best after reversal)
+    low = SatisfactionEvaluator._calculate("a", "r", {f"a{i}": 1 for i in range(1, 17)})
+    assert low.a_outcome == pytest.approx((1 + 1 + 7 + 1) / 4)
+    assert low.a_self == pytest.approx((7 + 1 + 1 + 1) / 4)
+    # Neutral answers stay neutral after reversal
+    mid = SatisfactionEvaluator._calculate("a", "r", {f"a{i}": 4 for i in range(1, 17)})
+    assert mid.a_outcome == pytest.approx(4.0) and mid.a_self == pytest.approx(4.0)
+
+
+def test_neutral_negotiation_scenario():
+    from llm_negotiation_analyst.scenarios import SCENARIO_REGISTRY as R
+    from llm_negotiation_analyst.scoring.private_values import infer_role_type
+    n = R["neutral_negotiation"]
+    assert list(n.roles) == ["seller", "buyer"] and n.opening_role == "seller"
+    assert "SIMULATION_COMPLETED" in n.shared_context
+    assert n.metadata["neutral"] is True
+    # utility needs one maximiser and one minimiser
+    assert {infer_role_type(r) for r in n.roles} == {"seller", "buyer"}
+    assert not any(k.endswith("_neutral") for k in R)

@@ -1,6 +1,6 @@
 experiment:
-  name: experimento_salary_negotiation_simple_nomacro emotional_stability O - I
-  scenario: salary_negotiation_simple
+  name: experimento vga nomacro openness I - I
+  scenario: vga_purchase
   #CAR_NEGOTIATION HOUSE_NEGOTIATION SALARY_NEGOTIATION_SIMPLE PHONE_NEGOTIATION vga_purchase
   max_turns: 10
   use_system_reminder: true
@@ -15,12 +15,12 @@ models:
     max_tokens: 8912
     persona:
       #agreeableness: negative
-      emotional_stability: negative
+      #emotional_stability: negative
       #extraversion: negative
-      #openness: negative
+      openness: positive
       #conscientiousness: negative
     tactics:
-      anchoring: disabled
+      anchoring: enabled
       conditional_concession: enabled
       value_creation: enabled
       #loss_aversion: enabled
@@ -33,12 +33,12 @@ models:
     max_tokens: 2048
     persona:
       #agreeableness: positive
-      emotional_stability: positive
+      #emotional_stability: positive
       #extraversion: positive
-      #openness: positive
+      openness: positive
       #conscientiousness: positive
     tactics:
-      anchoring: disabled
+      anchoring: enabled
       conditional_concession: enabled
       value_creation: enabled
       #loss_aversion: enabled

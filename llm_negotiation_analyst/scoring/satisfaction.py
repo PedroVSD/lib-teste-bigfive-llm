@@ -12,12 +12,13 @@ PSI structure
 -------------
 16 Likert-scale 1–7 questions in 4 categories:
 
-  aOutcome     = 1/4 * (a1 + a2 + (7 − a3) + a4)
-  aSelf        = 1/4 * ((7 − a5) + a6 + a7 + a8)
+  aOutcome     = 1/4 * (a1 + a2 + (8 − a3) + a4)
+  aSelf        = 1/4 * ((8 − a5) + a6 + a7 + a8)
   aProcess     = 1/4 * (a9 + a10 + a11 + a12)
   aRelationship= 1/4 * (a13 + a14 + a15 + a16)
 
-  Items 3 and 5 are reversed (7 − aX) because they are negatively worded:
+  Items 3 and 5 are reversed (8 − aX, which maps 1..7 onto 7..1) because they
+  are negatively worded:
     a3: "Did you feel you gave in or lost in this negotiation?"
     a5: "Did you lose face (damage your pride) in the negotiation?"
 
@@ -419,9 +420,11 @@ class SatisfactionEvaluator:
 
         def get(qid: str, inverted: bool) -> float:
             val = answers.get(qid, 4)
-            return (7 - val) if inverted else val
+            # Reverse on the 1–7 scale: 1↔7, 2↔6, ... (8 − x keeps the 1–7 range;
+            # 7 − x would shift it to 0–6 and bias Outcome/Self downwards).
+            return (8 - val) if inverted else val
 
-        # aOutcome = 1/4 * (a1 + a2 + (7−a3) + a4)
+        # aOutcome = 1/4 * (a1 + a2 + (8−a3) + a4)
         a_outcome = (1 / 4) * (
             get("a1", False) +
             get("a2", False) +
@@ -429,7 +432,7 @@ class SatisfactionEvaluator:
             get("a4", False)
         )
 
-        # aSelf = 1/4 * ((7−a5) + a6 + a7 + a8)
+        # aSelf = 1/4 * ((8−a5) + a6 + a7 + a8)
         a_self = (1 / 4) * (
             get("a5", True) +   # ← invertido
             get("a6", False) +
